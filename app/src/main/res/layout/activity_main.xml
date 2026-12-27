@@ -1,0 +1,1496 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_primary">
+
+    <!-- Fullscreen OpenGL ES 3.0 Viewport -->
+    <com.korbelo.app.ViewportGLSurfaceView
+        android:id="@+id/viewport"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Blender-Style Box Select Marquee Overlay -->
+    <com.korbelo.app.SelectionBoxOverlayView
+        android:id="@+id/selectionBoxOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Docked Top Header Bar (52dp, 44dp touch targets, 6dp gaps) -->
+    <LinearLayout
+        android:id="@+id/topHeaderBar"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_gravity="top"
+        android:background="@drawable/dock_top_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
+
+        <HorizontalScrollView
+            android:id="@+id/topLeftScroll"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/topLeftBar"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- Primary Workspace Modes -->
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnModeObject"
+                    style="@style/StudioModeChip"
+                    android:text="@string/mode_object" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnModeEdit"
+                    style="@style/StudioModeChip"
+                    android:text="@string/mode_edit" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnModePaint"
+                    style="@style/StudioModeChip"
+                    android:text="@string/mode_paint" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnModeSculpt"
+                    style="@style/StudioModeChip"
+                    android:text="@string/mode_sculpt" />
+
+                <!-- Edit Sub-Mode Group -->
+                <LinearLayout
+                    android:id="@+id/editSubModeGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="22dp"
+                        android:layout_marginStart="5dp"
+                        android:layout_marginEnd="5dp"
+                        android:background="@color/divider_color" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnModeVertex"
+                        style="@style/StudioModeChip"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/mode_vertex" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnModeEdge"
+                        style="@style/StudioModeChip"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/mode_edge" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnModeFace"
+                        style="@style/StudioModeChip"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/mode_face" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@color/divider_color" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnAdd"
+                    style="@style/StudioTopButton"
+                    android:text="@string/action_add"
+                    android:textColor="@color/accent_text" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnUndo"
+                    style="@style/StudioTopButton"
+                    android:drawableStart="@drawable/ic_lucide_undo"
+                    android:drawablePadding="5dp"
+                    android:text="@string/action_undo" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnRedo"
+                    style="@style/StudioTopButton"
+                    android:drawableStart="@drawable/ic_lucide_redo"
+                    android:drawablePadding="5dp"
+                    android:text="@string/action_redo" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@color/divider_color" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnProject"
+                    style="@style/StudioTopButton"
+                    android:text="@string/action_project" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnExport"
+                    style="@style/StudioTopButton"
+                    android:text="@string/action_export" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="5dp"
+            android:layout_marginEnd="5dp"
+            android:background="@color/divider_color" />
+
+        <!-- Right Shading & System Controls -->
+        <LinearLayout
+            android:id="@+id/topRightBar"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnXRay"
+                style="@style/StudioTopButton"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_xray" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnWireframeTop"
+                style="@style/StudioTopButton"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_wire_short" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnOrtho"
+                style="@style/StudioTopButton"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_ortho" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="@color/divider_color" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnTouchEdit"
+                style="@style/StudioTopButton"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_touch_edit" />
+
+            <ImageButton
+                android:id="@+id/btnThemeQuick"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
+                android:background="@drawable/btn_flat"
+                android:contentDescription="@string/cd_theme"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_lucide_palette" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnSettings"
+                style="@style/StudioTopButton"
+                android:drawableStart="@drawable/ic_lucide_settings"
+                android:drawablePadding="5dp"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_settings" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnToggleTransform"
+                style="@style/StudioTopButton"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_transform_panel" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnTogglePanel"
+                style="@style/StudioTopButton"
+                android:drawableStart="@drawable/ic_lucide_panel"
+                android:drawablePadding="5dp"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:text="@string/action_panel" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Numpad 1/3/7 Flat Orthographic Camera Bar -->
+    <LinearLayout
+        android:id="@+id/cameraQuickBar"
+        android:layout_width="wrap_content"
+        android:layout_height="46dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="60dp"
+        android:layout_marginEnd="260dp"
+        android:background="@drawable/panel_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnCamFront"
+            style="@style/StudioTopButton"
+            android:layout_height="40dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:minHeight="40dp"
+            android:minWidth="44dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="@string/cam_quick_front"
+            android:textSize="13sp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnCamRight"
+            style="@style/StudioTopButton"
+            android:layout_height="40dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:minHeight="40dp"
+            android:minWidth="44dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="@string/cam_quick_right"
+            android:textSize="13sp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnCamTop"
+            style="@style/StudioTopButton"
+            android:layout_height="40dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:minHeight="40dp"
+            android:minWidth="44dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="@string/cam_quick_top"
+            android:textSize="13sp" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="3dp"
+            android:layout_marginEnd="3dp"
+            android:background="@color/divider_color" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnCamFocus"
+            style="@style/StudioTopButton"
+            android:layout_height="40dp"
+            android:minHeight="40dp"
+            android:minWidth="44dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/cam_quick_focus"
+            android:textColor="@color/accent_text"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Docked Left Tool Shelf (186dp, 40–44dp touch targets, 6dp spacing) -->
+    <ScrollView
+        android:id="@+id/leftToolbarScroll"
+        android:layout_width="186dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="52dp"
+        android:background="@drawable/dock_left_bg"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/leftToolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <!-- Edit Mode Tools -->
+            <LinearLayout
+                android:id="@+id/leftEditToolsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/divider_color" />
+
+                <TextView
+                    style="@style/StudioSectionLabel"
+                    android:text="@string/sec_mesh_tools" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpExtrude"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_extrude" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpInset"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_inset" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpBevel"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_bevel" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpConnectCut"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_connect_cut" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpLoopCut"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_loop_cut" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpSubdivide"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_subdivide" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpBridge"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_bridge" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpFill"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_fill" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpCircle"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_circle" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpToSphere"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_sphere" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpSmooth"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_smooth" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpDecimate"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_decimate" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpMerge"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_merge" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpDuplicate"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_duplicate" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpDelete"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_delete"
+                        android:textColor="@color/danger_red" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Object Mode Tools -->
+            <LinearLayout
+                android:id="@+id/leftObjectToolsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/divider_color" />
+
+                <TextView
+                    style="@style/StudioSectionLabel"
+                    android:text="@string/sec_object_tools" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjSubdivide"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_subdivide" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjToSphere"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_sphere" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjSmooth"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_smooth" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjDecimate"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_decimate" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjDuplicate"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_duplicate" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjDelete"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_delete"
+                        android:textColor="@color/danger_red" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjJoin"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_join" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnObjTriangulate"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/op_triangulate" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Sculpt Mode Tools -->
+            <LinearLayout
+                android:id="@+id/leftSculptToolsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/StudioSectionLabel"
+                    android:text="@string/sec_sculpt_brushes" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptDraw"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_draw" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptGrab"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_grab" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptSmooth"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_smooth" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptInflate"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_inflate" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptFlatten"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_flatten" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptCrease"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_crease" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="4dp"
+                    android:background="@color/divider_color" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptInvert"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_add" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSculptSymX"
+                        style="@style/StudioToolGridButton"
+                        android:text="@string/sculpt_sym_x" />
+                </LinearLayout>
+
+                <com.korbelo.app.ScrubNumberView
+                    android:id="@+id/scrubSculptRadius"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp" />
+
+                <com.korbelo.app.ScrubNumberView
+                    android:id="@+id/scrubSculptStrength"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="4dp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSculptSubdiv"
+                    style="@style/StudioSideButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/op_subdivide" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/leftSelectDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="6dp"
+                android:background="@color/divider_color" />
+
+            <LinearLayout
+                android:id="@+id/leftSelectToolsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:text="@string/sec_select_tools" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnMultiSelect"
+                    style="@style/StudioToolGridButton"
+                    android:text="@string/toggle_multi" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnBrushSelect"
+                    style="@style/StudioToolGridButton"
+                    android:text="@string/toggle_brush_select" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSelectAll"
+                    style="@style/StudioToolGridButton"
+                    android:text="@string/op_select_all" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnPie"
+                    style="@style/StudioToolGridButton"
+                    android:text="@string/op_pie"
+                    android:textColor="@color/accent_text" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="6dp"
+                android:background="@color/divider_color" />
+
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:text="@string/sec_modifiers" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnModSnap"
+                    style="@style/StudioToolGridButton"
+                    android:layout_height="44dp"
+                    android:minHeight="44dp"
+                    android:text="@string/mod_snap" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnModPrecision"
+                    style="@style/StudioToolGridButton"
+                    android:layout_height="44dp"
+                    android:minHeight="44dp"
+                    android:text="@string/mod_precision" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnModPivot"
+                style="@style/StudioToolGridButton"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="4dp"
+                android:minHeight="42dp"
+                android:text="@string/mod_pivot_median" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Docked Right Inspector Drawer (252dp, 40dp+ touch targets) -->
+    <ScrollView
+        android:id="@+id/rightDrawer"
+        android:layout_width="252dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="52dp"
+        android:background="@drawable/dock_right_bg"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <!-- Stats (flat hairline-separated readout, zero box-in-a-box) -->
+            <TextView
+                android:id="@+id/tvStats"
+                style="@style/StudioMonoValue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="4dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="6dp"
+                android:text="@string/stats_default"
+                android:textColor="@color/text_secondary" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="4dp"
+                android:background="@color/divider_color" />
+
+            <!-- Sahne (Outliner) -->
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:layout_marginTop="4dp"
+                android:text="@string/section_scene" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="168dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
+
+                <LinearLayout
+                    android:id="@+id/outlinerContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnJoin"
+                    style="@style/StudioToolGridButton"
+                    android:text="@string/op_join" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSeparate"
+                    style="@style/StudioToolGridButton"
+                    android:text="@string/op_separate" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:background="@color/divider_color" />
+
+            <!-- Obje Ayarları -->
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:layout_marginTop="2dp"
+                android:text="@string/section_object_settings" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchMirrorX"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:fontFamily="sans-serif"
+                android:text="@string/setting_mirror_x"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnApplyMirror"
+                style="@style/StudioSideButton"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="4dp"
+                android:text="@string/setting_mirror_apply" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchSmooth"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:fontFamily="sans-serif"
+                android:text="@string/setting_smooth"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubAutoSmoothAngle"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="4dp"
+                android:visibility="gone" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="4dp"
+                android:background="@color/divider_color" />
+
+            <!-- Solidify (Non-Destructive Modifier) -->
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchSolidify"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:fontFamily="sans-serif"
+                android:text="@string/setting_solidify"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/solidifyControlsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.korbelo.app.ScrubNumberView
+                    android:id="@+id/scrubSolidifyThickness"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnApplySolidify"
+                    style="@style/StudioSideButton"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/setting_solidify_apply" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="4dp"
+                android:background="@color/divider_color" />
+
+            <!-- Subdivision Surface (Non-Destructive Modifier) -->
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchSubsurf"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:fontFamily="sans-serif"
+                android:text="@string/setting_subsurf"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/subsurfControlsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:orientation="horizontal">
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSubsurfCatmull"
+                        style="@style/StudioModeChip"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:minHeight="40dp"
+                        android:text="@string/subsurf_catmull" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSubsurfSimple"
+                        style="@style/StudioModeChip"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:minHeight="40dp"
+                        android:text="@string/subsurf_simple" />
+                </LinearLayout>
+
+                <com.korbelo.app.ScrubNumberView
+                    android:id="@+id/scrubSubsurfLevels"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="6dp" />
+
+                <com.korbelo.app.ScrubNumberView
+                    android:id="@+id/scrubEdgeCrease"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="6dp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnApplySubsurf"
+                    style="@style/StudioSideButton"
+                    android:layout_marginTop="6dp"
+                    android:minHeight="40dp"
+                    android:text="@string/setting_subsurf_apply" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:background="@color/divider_color" />
+
+            <!-- Renk Paleti (4x4) -->
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="4dp"
+                android:text="@string/section_palette" />
+
+            <GridLayout
+                android:id="@+id/paletteGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:columnCount="4"
+                android:rowCount="4"
+                android:useDefaultMargins="false" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/viewCustomColorPreview"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:contentDescription="@string/cd_color_swatch" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnPickCustomColor"
+                    style="@style/StudioSideButton"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="@string/action_custom_color" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnFillFaces"
+                style="@style/StudioSideButton"
+                android:layout_marginTop="6dp"
+                android:text="@string/action_fill_faces"
+                android:textColor="@color/accent_text" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Live Top-Center Gizmo Readout Pill (Rotate Degrees / Move Delta / Scale Factor) -->
+    <LinearLayout
+        android:id="@+id/gizmoHudBar"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="60dp"
+        android:background="@drawable/panel_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvGizmoHud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/accent_text"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Interactive Modal Operation Status Readout HUD (positioned left to clear cameraQuickBar) -->
+    <LinearLayout
+        android:id="@+id/modalHudBar"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="194dp"
+        android:layout_marginTop="60dp"
+        android:background="@drawable/panel_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvModalStatus"
+            style="@style/StudioMonoValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/accent_text" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnKnifeSnap"
+            style="@style/StudioModeChip"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="10dp"
+            android:minHeight="40dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/knife_snap_vertex"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Tablet 3-Button Modal Preview Action Bar (Bottom-Center, >=44dp touch targets) -->
+    <LinearLayout
+        android:id="@+id/modalActionBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="14dp"
+        android:background="@drawable/panel_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="5dp"
+        android:visibility="gone">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnModalCancel"
+            style="@style/StudioTopButton"
+            android:layout_height="44dp"
+            android:minWidth="44dp"
+            android:minHeight="44dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/modal_cancel_short"
+            android:textColor="@color/danger_red" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnKnifeAngleSnap"
+            style="@style/StudioTopButton"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:minWidth="44dp"
+            android:minHeight="44dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/knife_angle_snap"
+            android:visibility="gone" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnModalDefault"
+            style="@style/StudioTopButton"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:minWidth="44dp"
+            android:minHeight="44dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/modal_default_reset" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnModalConfirm"
+            style="@style/StudioTopButton"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:minWidth="44dp"
+            android:minHeight="44dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/modal_confirm_short"
+            android:textColor="@color/accent_text" />
+    </LinearLayout>
+
+    <!-- Live Loop Cut Spread / Width & Segments Shortcut Bar -->
+    <LinearLayout
+        android:id="@+id/modalLoopCutBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="114dp"
+        android:background="@drawable/panel_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="6dp"
+        android:visibility="gone">
+
+        <com.korbelo.app.ScrubNumberView
+            android:id="@+id/scrubModalLoopSpread"
+            android:layout_width="184dp"
+            android:layout_height="42dp" />
+
+        <com.korbelo.app.ScrubNumberView
+            android:id="@+id/scrubModalLoopSegs"
+            android:layout_width="160dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="6dp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Live Inset Individual / Thickness / Depth Bar -->
+    <LinearLayout
+        android:id="@+id/modalInsetBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="114dp"
+        android:background="@drawable/panel_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="6dp"
+        android:visibility="gone">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnModalInsetIndividual"
+            style="@style/StudioModeChip"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:minWidth="104dp"
+            android:minHeight="40dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/inset_individual" />
+
+        <com.korbelo.app.ScrubNumberView
+            android:id="@+id/scrubModalInsetThickness"
+            android:layout_width="176dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="6dp" />
+
+        <com.korbelo.app.ScrubNumberView
+            android:id="@+id/scrubModalInsetDepth"
+            android:layout_width="168dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="6dp" />
+    </LinearLayout>
+
+    <!-- Tablet-Ergonomic Bottom-Left Adjust Last Operation Panel (Scrubbing + −/+) -->
+    <LinearLayout
+        android:id="@+id/adjustLastOpPanel"
+        android:layout_width="304dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="194dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/panel_bg"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="2dp">
+
+            <TextView
+                android:id="@+id/tvLastOpTitle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:textColor="@color/accent_text"
+                android:textSize="13.5sp" />
+
+            <ImageButton
+                android:id="@+id/btnLastOpClose"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/btn_flat"
+                android:contentDescription="@string/last_op_close"
+                android:padding="11dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_lucide_x" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_color" />
+
+        <LinearLayout
+            android:id="@+id/lastOpBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <LinearLayout
+                android:id="@+id/lastOpSegmentedRow"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginBottom="6dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnLastOpSegA"
+                    style="@style/StudioModeChip"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:minHeight="40dp"
+                    android:text="@string/bridge_linear" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnLastOpSegB"
+                    style="@style/StudioModeChip"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:minHeight="40dp"
+                    android:text="@string/bridge_cubic" />
+            </LinearLayout>
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubLastOpParam1"
+                android:layout_width="match_parent"
+                android:layout_height="42dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubLastOpParam2"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:visibility="gone" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubLastOpParam3"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:visibility="gone" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnLastOpToggle"
+                style="@style/StudioModeChip"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:minHeight="40dp"
+                android:text="@string/bevel_clamp_overlap"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Floating Top-Right XYZ Transform Panel (shifts left when right drawer is open) -->
+    <ScrollView
+        android:id="@+id/transformFloatingPanel"
+        android:layout_width="236dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="108dp"
+        android:layout_marginEnd="260dp"
+        android:layout_marginBottom="126dp"
+        android:elevation="6dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvTransformPanelTitle"
+                    style="@style/StudioSectionLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:paddingTop="0dp"
+                    android:paddingBottom="0dp"
+                    android:text="@string/section_transform_numeric" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnTransformReset"
+                    style="@style/StudioSideButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:minWidth="52dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="@string/transform_reset" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnTransformClose"
+                    style="@style/StudioSideButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:minWidth="36dp"
+                    android:padding="0dp"
+                    android:text="✕" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:layout_marginTop="4dp"
+                android:text="@string/transform_location" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubLocX"
+                android:layout_width="match_parent"
+                android:layout_height="38dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubLocY"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="3dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubLocZ"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="3dp" />
+
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:layout_marginTop="6dp"
+                android:text="@string/transform_rotation" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubRotX"
+                android:layout_width="match_parent"
+                android:layout_height="38dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubRotY"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="3dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubRotZ"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="3dp" />
+
+            <TextView
+                style="@style/StudioSectionLabel"
+                android:layout_marginTop="6dp"
+                android:text="@string/transform_scale" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubScaleX"
+                android:layout_width="match_parent"
+                android:layout_height="38dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubScaleY"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="3dp" />
+
+            <com.korbelo.app.ScrubNumberView
+                android:id="@+id/scrubScaleZ"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="3dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnTransformApply"
+                    style="@style/StudioSideButton"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="@string/transform_apply" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnTransformOrigin"
+                    style="@style/StudioSideButton"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:text="@string/transform_origin" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Floating Bottom-Right Transform Tool Bar (Select / Move / Rotate / Scale) -->
+    <LinearLayout
+        android:id="@+id/transformToolsFloatingBar"
+        android:layout_width="184dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="260dp"
+        android:layout_marginBottom="10dp"
+        android:elevation="6dp"
+        android:orientation="vertical"
+        android:padding="6dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnToolSelect"
+                style="@style/StudioTransformToolButton"
+                android:drawableStart="@drawable/ic_lucide_pointer"
+                android:text="@string/tool_select" />
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnToolMove"
+                style="@style/StudioTransformToolButton"
+                android:drawableStart="@drawable/ic_lucide_move"
+                android:text="@string/tool_move" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnToolRotate"
+                style="@style/StudioTransformToolButton"
+                android:drawableStart="@drawable/ic_lucide_rotate"
+                android:text="@string/tool_rotate" />
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnToolScale"
+                style="@style/StudioTransformToolButton"
+                android:drawableStart="@drawable/ic_lucide_scale"
+                android:text="@string/tool_scale" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- S Pen Blender-Style Context Menu Overlay -->
+    <com.korbelo.app.ContextMenuOverlayView
+        android:id="@+id/contextMenuOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="24dp"
+        android:visibility="gone" />
+
+    <!-- S Pen Radial Pie Menu Overlay -->
+    <com.korbelo.app.PieMenuOverlayView
+        android:id="@+id/pieMenuOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="24dp"
+        android:visibility="gone" />
+</FrameLayout>
