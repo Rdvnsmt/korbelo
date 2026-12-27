@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<remote-actions version="1.0">
+    <action
+        id="korbelo_pie_menu"
+        label="@string/spen_action_pie"
+        priority="1"
+        trigger_key="F11" />
+    <action
+        id="korbelo_undo"
+        label="@string/spen_action_undo"
+        priority="2"
+        trigger_key="F12" />
+</remote-actions>
