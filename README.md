@@ -1,6 +1,6 @@
 # Korbelo
 
-A mobile 3D modeling, sculpting, and painting studio for Android, built with a custom **C++20 + OpenGL ES 3.0** native engine and a **Kotlin** studio interface (`v0.1.0`).
+A mobile 3D modeling, sculpting, and painting studio for Android, built with a custom **C++20 + OpenGL ES 3.0** native engine and a **Kotlin** studio interface (`v0.2.0`).
 
 ---
 
@@ -10,7 +10,9 @@ A mobile 3D modeling, sculpting, and painting studio for Android, built with a c
 - **Primitives:** Cube, Sphere, Cylinder, Cone, Plane, and Torus.
 - **Mesh Editing Tools:**
   - Extrude, Inset, Bevel, Knife / Connect Cut, Loop Cut, Subdivide, and Bridge
-  - Circle (LoopTools: Regular, Project, Flatten), To Sphere, Smooth, Decimate, and Triangulate
+  - Continuous `Multi` mode for Knife Cut and Loop Cut
+  - Circle (LoopTools: Regular, Project, Flatten), To Sphere, Smooth, Decimate, Triangulate, and `Tris → Quads`
+  - `Grid Fill` (Coons-patch fill for even closed loops and n-gon caps)
   - Merge (At Center / By Distance), Fill, Dissolve, Duplicate, Join, and Separate
 - **Selection & Transform:**
   - Box and Brush selection
@@ -18,23 +20,28 @@ A mobile 3D modeling, sculpting, and painting studio for Android, built with a c
   - Move, Rotate, Scale with numeric XYZ panel, Snap, Fine precision, Median / Individual pivot, and Origin tools (Geometry, Bottom, World)
 - **Modifiers & Shading:**
   - Mirror X (with Apply)
-  - Solidify (with Apply)
+  - Solidify (with flat open-rim projection and Apply)
   - Subdivision Surface (Catmull-Clark & Simple, Levels, Edge Crease, Apply)
+  - Array Modifier (Count, Offset X/Y/Z, Apply)
+  - Shading Modes: Clay, Silver MatCap, Ceramic MatCap, and Face Orientation
+  - Reference Image Plane (Front / Right / Top)
   - Smooth and Auto Smooth shading
 - **Sculpting:**
-  - Draw, Grab, Smooth, Inflate, Flatten, and Crease brushes
+  - Draw, Grab, Smooth, Inflate, Flatten, Crease, Clay Strips, Pinch, and Mask (+ Clear Mask) brushes
+  - Conformal uniform `Remesh`
   - Add / Subtract polarity, X Symmetry, Radius, and Strength controls
 - **Painting & Palette:**
   - Face painting with custom HSV and `#RRGGBB` palette swatches
-- **Project & Export:**
-  - Native `.myb` project save/open with auto-save
+- **Project, Import & Export:**
+  - Import **GLB**, embedded **glTF** (base64), and **OBJ** via Android SAF with lightweight UV + `baseColorTexture` preview
+  - Native `.myb` project save/open (v4, backward-compatible) with auto-save
   - Export to **GLB** (PNG texture atlas or `COLOR_0` vertex colors) and **OBJ**
 - **Studio Interface & Input:**
-  - Landscape studio layout with X-Ray and Wireframe modes
-  - Perspective / Orthographic camera presets (Front, Back, Left, Right, Top, Bottom, Focus)
+  - Landscape studio layout with X-Ray, Wireframe modes, and live **FPS / frame time HUD**
+  - Mini **Orientation Gizmo** and Perspective / Orthographic camera presets (Front, Back, Left, Right, Top, Bottom, Focus)
   - Pie Menu and Blender-style Context Menu
-  - Samsung S Pen Remote Action and stylus button menu support
-  - Undo / Redo history with configurable step limit
+  - Redesigned Samsung S Pen Remote Action and stylus button menu across all modes (including Sculpt)
+  - 2-finger Undo / 3-finger Redo history with configurable step limit
   - 4 themes (**Korbelo Dark**, **Blender Classic**, **Studio Light**, **Midnight**) and 5 accent colors (Teal, Indigo, Amber, Blue, Rose)
   - English (`EN`) and Turkish (`TR`) localization
 
@@ -52,6 +59,7 @@ app/src/main/
 │   ├── Scene.h / Scene.cpp       # Scene graph & object management
 │   ├── Camera.h / Camera.cpp     # Orbit/pan/zoom, perspective & ortho camera
 │   ├── Exporter.h / Exporter.cpp # GLB (atlas / vertex color) & OBJ exporters
+│   ├── Importer.h / Importer.cpp # GLB, embedded glTF & OBJ importers
 │   ├── ProjectIO.h / ProjectIO.cpp # Binary .myb serialization
 │   ├── Types.h / VecMath.h       # Shared types & math helpers
 │   ├── jni_bridge.cpp            # Kotlin ↔ C++ JNI bridge
@@ -60,6 +68,7 @@ app/src/main/
     ├── MainActivity.kt
     ├── ViewportGLSurfaceView.kt
     ├── EngineBridge.kt
+    ├── OrientationGizmoView.kt
     ├── PieMenuOverlayView.kt
     ├── ContextMenuOverlayView.kt
     ├── SelectionBoxOverlayView.kt
