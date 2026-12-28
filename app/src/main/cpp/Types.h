@@ -24,7 +24,17 @@ enum class SculptBrush : int32_t {
     SMOOTH = 2,
     INFLATE = 3,
     FLATTEN = 4,
-    CREASE = 5
+    CREASE = 5,
+    CLAY_STRIPS = 6,
+    PINCH = 7,
+    MASK = 8
+};
+
+enum class ShadingMode : int32_t {
+    CLAY = 0,
+    MATCAP_SILVER = 1,
+    MATCAP_CERAMIC = 2,
+    FACE_ORIENTATION = 3
 };
 
 enum class ToolType : int32_t {
@@ -121,6 +131,7 @@ struct Face {
     std::vector<uint32_t> indices;
     uint32_t colorRGBA = kDefaultClayColorRGBA;
     bool selected = false;
+    std::vector<Vec2> uvs = {};
 };
 
 struct Transform {
@@ -133,12 +144,13 @@ struct Transform {
     }
 };
 
-// Interleaved vertex layout: 11 floats (44 bytes)
+// Interleaved vertex layout: 13 floats (52 bytes)
 struct RenderVertex {
     float px = 0.0f, py = 0.0f, pz = 0.0f;
     float nx = 0.0f, ny = 1.0f, nz = 0.0f;
     float r = 0.8f, g = 0.8f, b = 0.8f, a = 1.0f;
     float selected = 0.0f;
+    float u = 0.0f, v = 0.0f;
 };
 
 // Interleaved line layout: 7 floats (28 bytes)

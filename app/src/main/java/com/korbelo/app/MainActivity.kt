@@ -3,11 +3,14 @@ package com.korbelo.app
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -40,6 +43,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 
@@ -182,6 +186,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBrushSelect: Button
     private var brushSelectEnabled = false
     private var modalActive = false
+    private var activeModalOpKind = EngineBridge.MODAL_NONE
     private var knifeCutActive = false
     private var xrayEnabled = false
     private var wireframeEnabled = false
@@ -196,6 +201,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrubSubsurfLevels: ScrubNumberView
     private lateinit var scrubEdgeCrease: ScrubNumberView
     private lateinit var btnApplySubsurf: Button
+    private lateinit var switchArray: SwitchMaterial
+    private lateinit var arrayControlsGroup: View
+    private lateinit var scrubArrayCount: ScrubNumberView
+    private lateinit var scrubArrayOffsetX: ScrubNumberView
+    private lateinit var scrubArrayOffsetY: ScrubNumberView
+    private lateinit var scrubArrayOffsetZ: ScrubNumberView
+    private lateinit var btnApplyArray: Button
+    private lateinit var orientationGizmo: OrientationGizmoView
+    private lateinit var tvPerfHud: TextView
+    private lateinit var btnShading: Button
     private lateinit var scrubAutoSmoothAngle: ScrubNumberView
     private lateinit var switchSolidify: SwitchMaterial
     private lateinit var solidifyControlsGroup: View
@@ -211,6 +226,15 @@ class MainActivity : AppCompatActivity() {
     private var activeAutoSmoothAngle = 35f
     private var activeSolidifyEnabled = false
     private var activeSolidifyThickness = 0.08f
+    private var activeArrayEnabled = false
+    private var activeArrayCount = 3
+    private var activeArrayOffsetX = 1.5f
+    private var activeArrayOffsetY = 0f
+    private var activeArrayOffsetZ = 0f
+    private var currentShadingMode = EngineBridge.SHADING_CLAY
+    private var pendingRefImageAxis = 0
+    private var pendingRefImageOpacity = 0.45f
+    private var pendingRefImageScale = 3.5f
     private var pivotIndividual = false
     private lateinit var currentThemeTokens: ThemeTokens
 
@@ -227,6 +251,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTool = EngineBridge.TOOL_SELECT
     private var activeObjectId = -1
     private var pendingGlbUseAtlas = true
+    private var pendingImportReplaceScene = false
     private var selectedColorIndex = 0
     private var selectedColorRgba = argbToRgbaInt(PALETTE_COLORS[0])
 
@@ -246,6 +271,14 @@ class MainActivity : AppCompatActivity() {
     private val openProjectLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) loadProjectFromUri(uri) }
+
+    private val importModelLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) importModelFromUri(uri, pendingImportReplaceScene) }
+
+    private val pickRefImageLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) loadReferenceImageFromUri(uri) }
 
     override fun attachBaseContext(newBase: Context) {
         val lang = AppPreferences(newBase).language
@@ -429,6 +462,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun performRedoWithFeedback() {
+        viewport.queueEvent {
+            val redone = EngineBridge.nativeRedo()
+            val info = EngineBridge.nativeGetModalInfo()
+            viewport.requestRender()
+            runOnUiThread {
+                updateModalHud(info)
+                if (redone) {
+                    syncLastOpPanel()
+                    refreshStateFromEngine()
+                    Toast.makeText(this, R.string.msg_redo, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     private fun enableImmersiveFullscreen() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -597,8 +646,26 @@ class MainActivity : AppCompatActivity() {
             EngineBridge.SCULPT_SMOOTH to findViewById(R.id.btnSculptSmooth),
             EngineBridge.SCULPT_INFLATE to findViewById(R.id.btnSculptInflate),
             EngineBridge.SCULPT_FLATTEN to findViewById(R.id.btnSculptFlatten),
-            EngineBridge.SCULPT_CREASE to findViewById(R.id.btnSculptCrease)
+            EngineBridge.SCULPT_CREASE to findViewById(R.id.btnSculptCrease),
+            EngineBridge.SCULPT_CLAY_STRIPS to findViewById(R.id.btnSculptClayStrips),
+            EngineBridge.SCULPT_PINCH to findViewById(R.id.btnSculptPinch),
+            EngineBridge.SCULPT_MASK to findViewById(R.id.btnSculptMask)
         )
+        findViewById<Button>(R.id.btnSculptClearMask).setOnClickListener {
+            viewport.postEngineAction({ EngineBridge.nativeClearSculptMask() }, true)
+            Toast.makeText(this, R.string.msg_mask_cleared, Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnSculptRemesh).setOnClickListener {
+            viewport.queueEvent {
+                val ok = EngineBridge.nativeRemeshActive(0f)
+                viewport.requestRender()
+                runOnUiThread {
+                    val msg = if (ok) R.string.msg_remesh_done else R.string.msg_remesh_failed
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    if (ok) refreshStateFromEngine()
+                }
+            }
+        }
         btnSculptInvert = findViewById(R.id.btnSculptInvert)
         btnSculptSymX = findViewById(R.id.btnSculptSymX)
         scrubSculptRadius = findViewById(R.id.scrubSculptRadius)
@@ -628,6 +695,16 @@ class MainActivity : AppCompatActivity() {
         scrubSubsurfLevels = findViewById(R.id.scrubSubsurfLevels)
         scrubEdgeCrease = findViewById(R.id.scrubEdgeCrease)
         btnApplySubsurf = findViewById(R.id.btnApplySubsurf)
+        switchArray = findViewById(R.id.switchArray)
+        arrayControlsGroup = findViewById(R.id.arrayControlsGroup)
+        scrubArrayCount = findViewById(R.id.scrubArrayCount)
+        scrubArrayOffsetX = findViewById(R.id.scrubArrayOffsetX)
+        scrubArrayOffsetY = findViewById(R.id.scrubArrayOffsetY)
+        scrubArrayOffsetZ = findViewById(R.id.scrubArrayOffsetZ)
+        btnApplyArray = findViewById(R.id.btnApplyArray)
+        orientationGizmo = findViewById(R.id.orientationGizmo)
+        tvPerfHud = findViewById(R.id.tvPerfHud)
+        btnShading = findViewById(R.id.btnShading)
         scrubAutoSmoothAngle = findViewById(R.id.scrubAutoSmoothAngle)
         switchSolidify = findViewById(R.id.switchSolidify)
         solidifyControlsGroup = findViewById(R.id.solidifyControlsGroup)
@@ -640,7 +717,7 @@ class MainActivity : AppCompatActivity() {
         // Style Material switches using active theme tokens
         val thumbTint = StudioTheme.createSwitchThumbTint(currentThemeTokens)
         val trackTint = StudioTheme.createSwitchTrackTint(currentThemeTokens)
-        for (sw in listOf(switchMirrorX, switchSmooth, switchSolidify, switchSubsurf)) {
+        for (sw in listOf(switchMirrorX, switchSmooth, switchSolidify, switchSubsurf, switchArray)) {
             sw.thumbTintList = thumbTint
             sw.trackTintList = trackTint
         }
@@ -651,6 +728,29 @@ class MainActivity : AppCompatActivity() {
         viewport.onModalStatusChanged = { info -> updateModalHud(info) }
         viewport.onGizmoHudChanged = { info -> updateGizmoHud(info) }
         viewport.onTwoFingerUndo = { performUndoWithFeedback() }
+        viewport.onThreeFingerRedo = { performRedoWithFeedback() }
+        viewport.onPerfStatsUpdated = { fps, frameMs ->
+            if (prefs.showPerfHud) {
+                tvPerfHud.text = getString(R.string.perf_hud_format, fps, frameMs)
+            }
+        }
+        viewport.onCameraAnglesChanged = { yaw, pitch ->
+            orientationGizmo.updateAngles(yaw, pitch)
+        }
+        orientationGizmo.onPresetSelected = { preset ->
+            viewport.postEngineAction({ EngineBridge.nativeSetCameraPreset(preset) }, true)
+        }
+        orientationGizmo.onToggleOrtho = {
+            viewport.queueEvent {
+                val nowOrtho = EngineBridge.nativeToggleOrthographic()
+                viewport.requestRender()
+                runOnUiThread {
+                    orthoEnabled = nowOrtho
+                    btnOrtho.isSelected = nowOrtho
+                    btnOrtho.setText(if (nowOrtho) R.string.action_ortho else R.string.action_persp)
+                }
+            }
+        }
         viewport.onBoxRectChanged = { active, x0, y0, x1, y1 ->
             if (active) selectionBoxOverlay.setBox(x0, y0, x1, y1)
             else selectionBoxOverlay.clearBox()
@@ -706,12 +806,20 @@ class MainActivity : AppCompatActivity() {
                 val ok = EngineBridge.nativeKnifeCutLine(fx0, fy0, fx1, fy1, snapStart, snapEnd)
                 viewport.requestRender()
                 runOnUiThread {
-                    exitKnifeCutMode()
-                    if (!ok) {
-                        Toast.makeText(this, R.string.msg_knife_cut_failed, Toast.LENGTH_SHORT).show()
-                    } else {
+                    if (viewport.multiSelectEnabled && ok) {
+                        // Continuous multi-cut mode: stay in Knife Cut until user taps Cancel
+                        knifeStrokeActive = false
+                        selectionBoxOverlay.clearCutLine()
                         adjustLastOpPanel.visibility = View.GONE
                         currentLastOpKind = EngineBridge.LAST_OP_NONE
+                    } else {
+                        exitKnifeCutMode()
+                        if (!ok) {
+                            Toast.makeText(this, R.string.msg_knife_cut_failed, Toast.LENGTH_SHORT).show()
+                        } else {
+                            adjustLastOpPanel.visibility = View.GONE
+                            currentLastOpKind = EngineBridge.LAST_OP_NONE
+                        }
                     }
                     refreshStateFromEngine()
                 }
@@ -761,6 +869,8 @@ class MainActivity : AppCompatActivity() {
             resetOrDefaultModalOp()
         }
         findViewById<Button>(R.id.btnModalConfirm).setOnClickListener {
+            val prevKind = activeModalOpKind
+            val keepLooping = viewport.multiSelectEnabled && prevKind == EngineBridge.MODAL_LOOP_CUT
             viewport.queueEvent {
                 EngineBridge.nativeConfirmModalOp()
                 viewport.requestRender()
@@ -768,6 +878,11 @@ class MainActivity : AppCompatActivity() {
                     updateModalHud("")
                     syncLastOpPanel()
                     refreshStateFromEngine()
+                    if (keepLooping) {
+                        startModalOp(EngineBridge.MODAL_LOOP_CUT)
+                    } else {
+                        activeModalOpKind = EngineBridge.MODAL_NONE
+                    }
                 }
             }
         }
@@ -835,8 +950,13 @@ class MainActivity : AppCompatActivity() {
             popup.menu.add(0, EngineBridge.PRIM_CONE, 3, getString(R.string.prim_cone))
             popup.menu.add(0, EngineBridge.PRIM_PLANE, 4, getString(R.string.prim_plane))
             popup.menu.add(0, EngineBridge.PRIM_TORUS, 5, getString(R.string.prim_torus))
+            popup.menu.add(0, 99, 6, getString(R.string.add_ref_image))
             popup.setOnMenuItemClickListener { item ->
                 val type = item.itemId
+                if (type == 99) {
+                    showReferenceImageDialog()
+                    return@setOnMenuItemClickListener true
+                }
                 viewport.queueEvent {
                     EngineBridge.nativeAddPrimitive(type)
                     viewport.requestRender()
@@ -919,6 +1039,26 @@ class MainActivity : AppCompatActivity() {
                 when (item.itemId) {
                     0 -> saveProjectLauncher.launch("proje.myb")
                     1 -> openProjectLauncher.launch(arrayOf("*/*"))
+                }
+                true
+            }
+            popup.show()
+        }
+
+        findViewById<Button>(R.id.btnImport).setOnClickListener { anchor ->
+            val popup = PopupMenu(this, anchor)
+            popup.menu.add(0, 0, 0, getString(R.string.import_add_to_scene))
+            popup.menu.add(0, 1, 1, getString(R.string.import_replace_scene))
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    0 -> {
+                        pendingImportReplaceScene = false
+                        importModelLauncher.launch(arrayOf("*/*"))
+                    }
+                    1 -> {
+                        pendingImportReplaceScene = true
+                        importModelLauncher.launch(arrayOf("*/*"))
+                    }
                 }
                 true
             }
@@ -1047,6 +1187,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnObjTriangulate).setOnClickListener {
             runSimpleOp { EngineBridge.nativeTriangulate() }
         }
+        findViewById<Button>(R.id.btnOpTriangulate).setOnClickListener {
+            runSimpleOp { EngineBridge.nativeTriangulate() }
+        }
+        val runQuads = {
+            viewport.queueEvent {
+                val ok = EngineBridge.nativeTrisToQuads()
+                viewport.requestRender()
+                runOnUiThread {
+                    if (!ok) Toast.makeText(this, R.string.msg_quads_failed, Toast.LENGTH_SHORT).show()
+                    else refreshStateFromEngine()
+                }
+            }
+        }
+        findViewById<Button>(R.id.btnOpTrisToQuads).setOnClickListener { runQuads() }
+        findViewById<Button>(R.id.btnObjTrisToQuads).setOnClickListener { runQuads() }
         findViewById<Button>(R.id.btnOpMerge).setOnClickListener { anchor ->
             val popup = PopupMenu(this, anchor)
             popup.menu.add(0, 0, 0, getString(R.string.merge_at_center))
@@ -1062,8 +1217,18 @@ class MainActivity : AppCompatActivity() {
             }
             popup.show()
         }
-        findViewById<Button>(R.id.btnOpFill).setOnClickListener {
-            performFill()
+        findViewById<Button>(R.id.btnOpFill).setOnClickListener { anchor ->
+            val popup = PopupMenu(this, anchor)
+            popup.menu.add(0, 0, 0, getString(R.string.ctx_fill))
+            popup.menu.add(0, 1, 1, getString(R.string.ctx_grid_fill))
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    0 -> performFill()
+                    1 -> performGridFill()
+                }
+                true
+            }
+            popup.show()
         }
         findViewById<Button>(R.id.btnOpDelete).setOnClickListener { anchor ->
             showDeleteOrDissolveMenu(anchor)
@@ -1267,9 +1432,70 @@ class MainActivity : AppCompatActivity() {
             viewport.postEngineAction({ EngineBridge.nativeApplyActiveSubsurf() })
         }
 
+        findViewById<Button>(R.id.btnShading).setOnClickListener { anchor ->
+            val popup = PopupMenu(this, anchor)
+            popup.menu.add(0, EngineBridge.SHADING_CLAY, 0, getString(R.string.shading_clay))
+            popup.menu.add(0, EngineBridge.SHADING_MATCAP_SILVER, 1, getString(R.string.shading_matcap_silver))
+            popup.menu.add(0, EngineBridge.SHADING_MATCAP_CERAMIC, 2, getString(R.string.shading_matcap_ceramic))
+            popup.menu.add(0, EngineBridge.SHADING_FACE_ORIENTATION, 3, getString(R.string.shading_face_orientation))
+            popup.setOnMenuItemClickListener { item ->
+                currentShadingMode = item.itemId
+                btnShading.isSelected = (currentShadingMode != EngineBridge.SHADING_CLAY)
+                viewport.postEngineAction({ EngineBridge.nativeSetShadingMode(currentShadingMode) }, false)
+                true
+            }
+            popup.show()
+        }
+
         findViewById<Button>(R.id.btnFillFaces).setOnClickListener {
             val color = selectedColorRgba
             viewport.postEngineAction({ EngineBridge.nativeFillSelectedFacesColor(color) })
+        }
+
+        // Array modifier controls
+        scrubArrayCount.configure(getString(R.string.param_count), 1f, 20f, 1f, 3f, true, "%.0f")
+        scrubArrayOffsetX.configure(getString(R.string.param_offset_x), -10f, 10f, 0.1f, 1.5f, false, "%.2f")
+        scrubArrayOffsetY.configure(getString(R.string.param_offset_y), -10f, 10f, 0.1f, 0f, false, "%.2f")
+        scrubArrayOffsetZ.configure(getString(R.string.param_offset_z), -10f, 10f, 0.1f, 0f, false, "%.2f")
+        val pushArray = { isFinal: Boolean ->
+            val en = activeArrayEnabled
+            val cnt = activeArrayCount
+            val ox = activeArrayOffsetX
+            val oy = activeArrayOffsetY
+            val oz = activeArrayOffsetZ
+            viewport.queueEvent {
+                EngineBridge.nativeSetActiveArray(en, cnt, ox, oy, oz)
+                viewport.requestRender()
+                if (isFinal) runOnUiThread { refreshStateFromEngine() }
+            }
+        }
+        switchArray.setOnCheckedChangeListener { _, isChecked ->
+            if (!suppressSwitchCallbacks) {
+                activeArrayEnabled = isChecked
+                arrayControlsGroup.visibility = if (isChecked) View.VISIBLE else View.GONE
+                pushArray(true)
+            }
+        }
+        scrubArrayCount.onValueChanged = { v, f ->
+            if (!suppressSwitchCallbacks) { activeArrayCount = v.toInt().coerceIn(1, 20); pushArray(f) }
+        }
+        scrubArrayOffsetX.onValueChanged = { v, f ->
+            if (!suppressSwitchCallbacks) { activeArrayOffsetX = v; pushArray(f) }
+        }
+        scrubArrayOffsetY.onValueChanged = { v, f ->
+            if (!suppressSwitchCallbacks) { activeArrayOffsetY = v; pushArray(f) }
+        }
+        scrubArrayOffsetZ.onValueChanged = { v, f ->
+            if (!suppressSwitchCallbacks) { activeArrayOffsetZ = v; pushArray(f) }
+        }
+        btnApplyArray.setOnClickListener {
+            viewport.queueEvent {
+                val ok = EngineBridge.nativeApplyActiveArray()
+                viewport.requestRender()
+                runOnUiThread {
+                    if (ok) refreshStateFromEngine()
+                }
+            }
         }
     }
 
@@ -1968,7 +2194,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     Toast.makeText(this, msgRes, Toast.LENGTH_SHORT).show()
                     modalHudBar.visibility = View.GONE
+                    activeModalOpKind = EngineBridge.MODAL_NONE
                 } else {
+                    activeModalOpKind = opKind
                     updateModalHud(info)
                 }
                 refreshStateFromEngine()
@@ -2219,6 +2447,10 @@ class MainActivity : AppCompatActivity() {
             lp.marginEnd = if (visible) (260f * density).toInt() else (8f * density).toInt()
             cameraQuickBar.layoutParams = lp
         }
+        (orientationGizmo.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.marginEnd = if (visible) (260f * density).toInt() else (8f * density).toInt()
+            orientationGizmo.layoutParams = lp
+        }
         (transformFloatingPanel.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
             lp.marginEnd = if (visible) (260f * density).toInt() else (10f * density).toInt()
             transformFloatingPanel.layoutParams = lp
@@ -2397,6 +2629,12 @@ class MainActivity : AppCompatActivity() {
             val ssEnabled = obj.optBoolean("subsurfEnabled", false)
             val ssLevels = obj.optInt("subsurfLevels", 1).coerceIn(0, 4)
             val ssSimple = obj.optBoolean("subsurfSimple", false)
+            val arrEnabled = obj.optBoolean("arrayEnabled", false)
+            val arrCount = obj.optInt("arrayCount", 3).coerceIn(1, 20)
+            val arrOff = obj.optJSONArray("arrayOffset")
+            val arrOx = arrOff?.optDouble(0, 1.5)?.toFloat() ?: 1.5f
+            val arrOy = arrOff?.optDouble(1, 0.0)?.toFloat() ?: 0f
+            val arrOz = arrOff?.optDouble(2, 0.0)?.toFloat() ?: 0f
 
             if (selected) {
                 switchMirrorX.isChecked = mirrorX
@@ -2417,6 +2655,17 @@ class MainActivity : AppCompatActivity() {
                 btnSubsurfCatmull.isSelected = !ssSimple
                 btnSubsurfSimple.isSelected = ssSimple
                 scrubSubsurfLevels.setValue(ssLevels.toFloat())
+                activeArrayEnabled = arrEnabled
+                activeArrayCount = arrCount
+                activeArrayOffsetX = arrOx
+                activeArrayOffsetY = arrOy
+                activeArrayOffsetZ = arrOz
+                switchArray.isChecked = arrEnabled
+                arrayControlsGroup.visibility = if (arrEnabled) View.VISIBLE else View.GONE
+                scrubArrayCount.setValue(arrCount.toFloat())
+                scrubArrayOffsetX.setValue(arrOx)
+                scrubArrayOffsetY.setValue(arrOy)
+                scrubArrayOffsetZ.setValue(arrOz)
             }
 
             val row = LinearLayout(this).apply {
@@ -2611,6 +2860,239 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun queryDisplayName(uri: Uri): String {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            } ?: "imported"
+        } catch (_: Throwable) {
+            "imported"
+        }
+    }
+
+    private fun importModelFromUri(uri: Uri, replaceScene: Boolean) {
+        val maxBytes = 64 * 1024 * 1024 // 64 MB cap matching Importer::kMaxFileBytes
+        Thread {
+            val filenameHint = queryDisplayName(uri)
+            var exceededLimit = false
+            val bytes = try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            exceededLimit = true
+                            break
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    if (exceededLimit) null else out.toByteArray()
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (exceededLimit) {
+                runOnUiThread {
+                    Toast.makeText(this, R.string.msg_import_too_large, Toast.LENGTH_LONG).show()
+                }
+                return@Thread
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                runOnUiThread {
+                    Toast.makeText(this, R.string.msg_import_read_failed, Toast.LENGTH_SHORT).show()
+                }
+                return@Thread
+            }
+            val baseTex = extractGlbBaseColorTexture(bytes)
+            viewport.queueEvent {
+                val rc = try {
+                    EngineBridge.nativeImportModel(
+                        bytes,
+                        filenameHint,
+                        replaceScene,
+                        baseTex?.first,
+                        baseTex?.second ?: 0,
+                        baseTex?.third ?: 0
+                    )
+                } catch (_: Throwable) {
+                    EngineBridge.IMPORT_ERR_INVALID
+                }
+                viewport.requestRender()
+                runOnUiThread {
+                    val msgRes = when (rc) {
+                        EngineBridge.IMPORT_OK -> R.string.msg_imported
+                        EngineBridge.IMPORT_ERR_EMPTY -> R.string.msg_import_empty
+                        EngineBridge.IMPORT_ERR_TOO_HIGH_POLY -> R.string.msg_import_too_large
+                        EngineBridge.IMPORT_ERR_EXTERNAL_BUFFER -> R.string.msg_import_external_buf
+                        else -> R.string.msg_import_invalid
+                    }
+                    Toast.makeText(this, msgRes, Toast.LENGTH_LONG).show()
+                    if (rc == EngineBridge.IMPORT_OK) refreshStateFromEngine()
+                }
+            }
+        }.start()
+    }
+
+    private fun showReferenceImageDialog() {
+        val axes = arrayOf(
+            getString(R.string.ref_img_axis_front),
+            getString(R.string.ref_img_axis_right),
+            getString(R.string.ref_img_axis_top)
+        )
+        val dlg = AlertDialog.Builder(this, R.style.KorbeloDialogTheme)
+            .setTitle(R.string.ref_img_title)
+            .setSingleChoiceItems(axes, pendingRefImageAxis) { _, which ->
+                pendingRefImageAxis = which
+            }
+            .setPositiveButton(R.string.ref_img_pick) { _, _ ->
+                pickRefImageLauncher.launch(arrayOf("image/*"))
+            }
+            .setNeutralButton(R.string.ref_img_clear) { _, _ ->
+                viewport.postEngineAction({ EngineBridge.nativeClearReferenceImage() }, false)
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .create()
+        dlg.show()
+        StudioTheme.styleAlertDialog(dlg, currentThemeTokens, resources.displayMetrics.density)
+    }
+
+    private fun loadReferenceImageFromUri(uri: Uri) {
+        val axis = pendingRefImageAxis
+        val opacity = pendingRefImageOpacity
+        val scale = pendingRefImageScale
+        Thread {
+            val decoded = try {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (decoded == null) {
+                runOnUiThread {
+                    Toast.makeText(this, R.string.msg_ref_img_failed, Toast.LENGTH_SHORT).show()
+                }
+                return@Thread
+            }
+            val maxDim = 1024
+            val w0 = decoded.width
+            val h0 = decoded.height
+            val factor = if (maxOf(w0, h0) > maxDim) maxDim.toFloat() / maxOf(w0, h0).toFloat() else 1f
+            val tw = (w0 * factor).toInt().coerceAtLeast(1)
+            val th = (h0 * factor).toInt().coerceAtLeast(1)
+            val scaled = if (tw != w0 || th != h0) Bitmap.createScaledBitmap(decoded, tw, th, true) else decoded
+            val pixels = IntArray(tw * th)
+            scaled.getPixels(pixels, 0, tw, 0, 0, tw, th)
+            val rgba = ByteArray(tw * th * 4)
+            for (i in pixels.indices) {
+                val c = pixels[i]
+                rgba[i * 4 + 0] = ((c shr 16) and 0xFF).toByte()
+                rgba[i * 4 + 1] = ((c shr 8) and 0xFF).toByte()
+                rgba[i * 4 + 2] = (c and 0xFF).toByte()
+                rgba[i * 4 + 3] = ((c ushr 24) and 0xFF).toByte()
+            }
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+
+            viewport.queueEvent {
+                EngineBridge.nativeSetReferenceImage(rgba, tw, th, axis, opacity, scale)
+                viewport.requestRender()
+                runOnUiThread {
+                    Toast.makeText(this, R.string.msg_ref_img_loaded, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun extractGlbBaseColorTexture(bytes: ByteArray): Triple<ByteArray, Int, Int>? {
+        return try {
+            if (bytes.size < 20) return null
+            fun readU32(off: Int): Int =
+                (bytes[off].toInt() and 0xFF) or
+                    ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                    ((bytes[off + 2].toInt() and 0xFF) shl 16) or
+                    ((bytes[off + 3].toInt() and 0xFF) shl 24)
+            if (readU32(0) != 0x46546C67 || readU32(4) != 2) return null
+            val totalLen = readU32(8).coerceAtMost(bytes.size)
+            var jsonStr: String? = null
+            var binStart = -1
+            var binLen = 0
+            var off = 12
+            while (off + 8 <= totalLen) {
+                val cLen = readU32(off)
+                val cType = readU32(off + 4)
+                off += 8
+                if (cLen < 0 || off + cLen > totalLen) break
+                if (cType == 0x4E4F534A && jsonStr == null) {
+                    jsonStr = String(bytes, off, cLen, Charsets.UTF_8)
+                } else if (cType == 0x004E4942 && binStart < 0) {
+                    binStart = off
+                    binLen = cLen
+                }
+                off += cLen
+            }
+            val root = JSONObject(jsonStr ?: return null)
+            val mats = root.optJSONArray("materials") ?: return null
+            val textures = root.optJSONArray("textures") ?: return null
+            val images = root.optJSONArray("images") ?: return null
+            var texIdx = -1
+            for (i in 0 until mats.length()) {
+                val pbr = mats.optJSONObject(i)?.optJSONObject("pbrMetallicRoughness") ?: continue
+                val bct = pbr.optJSONObject("baseColorTexture") ?: continue
+                texIdx = bct.optInt("index", -1)
+                if (texIdx >= 0) break
+            }
+            if (texIdx < 0 || texIdx >= textures.length()) return null
+            val imgIdx = textures.optJSONObject(texIdx)?.optInt("source", -1) ?: -1
+            if (imgIdx < 0 || imgIdx >= images.length()) return null
+            val imgObj = images.optJSONObject(imgIdx) ?: return null
+            val imgBytes: ByteArray = if (imgObj.has("bufferView") && binStart >= 0) {
+                val bvs = root.optJSONArray("bufferViews") ?: return null
+                val bv = bvs.optJSONObject(imgObj.optInt("bufferView", -1)) ?: return null
+                val bvOff = bv.optInt("byteOffset", 0)
+                val bvLen = bv.optInt("byteLength", 0)
+                if (bvOff < 0 || bvLen <= 0 || bvOff + bvLen > binLen) return null
+                bytes.copyOfRange(binStart + bvOff, binStart + bvOff + bvLen)
+            } else {
+                val uri = imgObj.optString("uri", "")
+                val comma = uri.indexOf("base64,")
+                if (uri.startsWith("data:") && comma >= 0) {
+                    android.util.Base64.decode(uri.substring(comma + 7), android.util.Base64.DEFAULT)
+                } else return null
+            }
+            val decoded = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size) ?: return null
+            val maxDim = 1024
+            val w0 = decoded.width
+            val h0 = decoded.height
+            val factor = if (maxOf(w0, h0) > maxDim) maxDim.toFloat() / maxOf(w0, h0).toFloat() else 1f
+            val tw = (w0 * factor).toInt().coerceAtLeast(1)
+            val th = (h0 * factor).toInt().coerceAtLeast(1)
+            val scaled = if (tw != w0 || th != h0) Bitmap.createScaledBitmap(decoded, tw, th, true) else decoded
+            val pixels = IntArray(tw * th)
+            scaled.getPixels(pixels, 0, tw, 0, 0, tw, th)
+            val rgba = ByteArray(tw * th * 4)
+            for (i in pixels.indices) {
+                val c = pixels[i]
+                rgba[i * 4 + 0] = ((c shr 16) and 0xFF).toByte()
+                rgba[i * 4 + 1] = ((c shr 8) and 0xFF).toByte()
+                rgba[i * 4 + 2] = (c and 0xFF).toByte()
+                rgba[i * 4 + 3] = ((c ushr 24) and 0xFF).toByte()
+            }
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+            Triple(rgba, tw, th)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun saveAutosave() {
         val target = File(filesDir, AUTOSAVE_FILE)
         viewport.queueEvent {
@@ -2645,6 +3127,8 @@ class MainActivity : AppCompatActivity() {
         val showGrid = prefs.showGrid
 
         tvStats.visibility = if (prefs.showStats) View.VISIBLE else View.GONE
+        viewport.perfHudEnabled = prefs.showPerfHud
+        tvPerfHud.visibility = if (prefs.showPerfHud) View.VISIBLE else View.GONE
 
         if (prefs.defaultBrushSelect && !brushSelectEnabled) {
             brushSelectEnabled = true
@@ -2676,17 +3160,28 @@ class MainActivity : AppCompatActivity() {
             EngineBridge.MODE_OBJECT -> {
                 title = getString(R.string.ctx_title_object)
                 items.add(ContextMenuOverlayView.MenuItemSpec("mode_edit", getString(R.string.ctx_mode_edit), isAccent = true))
+                items.add(ContextMenuOverlayView.MenuItemSpec("mode_sculpt", getString(R.string.ctx_mode_sculpt)))
                 items.add(ContextMenuOverlayView.MenuItemSpec("div1", "", isDivider = true))
+                items.add(ContextMenuOverlayView.MenuItemSpec("dup", getString(R.string.ctx_duplicate)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("join", getString(R.string.ctx_join)))
                 items.add(
                     ContextMenuOverlayView.MenuItemSpec(
-                        "cat_modify", getString(R.string.ctx_cat_modify),
+                        "cat_topology", getString(R.string.ctx_cat_topology),
                         children = listOf(
                             ContextMenuOverlayView.MenuItemSpec("subdiv", getString(R.string.ctx_subdiv)),
-                            ContextMenuOverlayView.MenuItemSpec("to_sphere", getString(R.string.ctx_to_sphere)),
-                            ContextMenuOverlayView.MenuItemSpec("smooth", getString(R.string.ctx_smooth)),
-                            ContextMenuOverlayView.MenuItemSpec("decimate", getString(R.string.ctx_decimate)),
+                            ContextMenuOverlayView.MenuItemSpec("tris_to_quads", getString(R.string.ctx_tris_to_quads)),
                             ContextMenuOverlayView.MenuItemSpec("triangulate", getString(R.string.ctx_triangulate)),
+                            ContextMenuOverlayView.MenuItemSpec("decimate", getString(R.string.ctx_decimate)),
                             ContextMenuOverlayView.MenuItemSpec("flip_normals", getString(R.string.ctx_flip_normals))
+                        )
+                    )
+                )
+                items.add(
+                    ContextMenuOverlayView.MenuItemSpec(
+                        "cat_deform", getString(R.string.ctx_cat_deform),
+                        children = listOf(
+                            ContextMenuOverlayView.MenuItemSpec("smooth", getString(R.string.ctx_smooth)),
+                            ContextMenuOverlayView.MenuItemSpec("to_sphere", getString(R.string.ctx_to_sphere))
                         )
                     )
                 )
@@ -2695,21 +3190,40 @@ class MainActivity : AppCompatActivity() {
                         "cat_shading", getString(R.string.ctx_cat_shading),
                         children = listOf(
                             ContextMenuOverlayView.MenuItemSpec("mirror_toggle", getString(R.string.ctx_mirror_toggle)),
-                            ContextMenuOverlayView.MenuItemSpec("smooth_shade", getString(R.string.ctx_smooth_shade))
-                        )
-                    )
-                )
-                items.add(
-                    ContextMenuOverlayView.MenuItemSpec(
-                        "cat_object", getString(R.string.ctx_cat_object),
-                        children = listOf(
-                            ContextMenuOverlayView.MenuItemSpec("dup", getString(R.string.ctx_duplicate)),
-                            ContextMenuOverlayView.MenuItemSpec("join", getString(R.string.ctx_join))
+                            ContextMenuOverlayView.MenuItemSpec("smooth_shade", getString(R.string.ctx_smooth_shade)),
+                            ContextMenuOverlayView.MenuItemSpec("face_orientation", getString(R.string.ctx_face_orientation))
                         )
                     )
                 )
                 items.add(ContextMenuOverlayView.MenuItemSpec("div2", "", isDivider = true))
                 items.add(ContextMenuOverlayView.MenuItemSpec("delete", getString(R.string.ctx_delete), isDanger = true))
+            }
+            EngineBridge.MODE_SCULPT -> {
+                title = getString(R.string.ctx_title_sculpt)
+                items.add(
+                    ContextMenuOverlayView.MenuItemSpec(
+                        "cat_brushes", getString(R.string.ctx_sculpt_brushes), isAccent = true,
+                        children = listOf(
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_0", getString(R.string.sculpt_draw)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_1", getString(R.string.sculpt_grab)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_2", getString(R.string.sculpt_smooth)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_3", getString(R.string.sculpt_inflate)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_4", getString(R.string.sculpt_flatten)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_5", getString(R.string.sculpt_crease)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_6", getString(R.string.sculpt_clay_strips)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_7", getString(R.string.sculpt_pinch)),
+                            ContextMenuOverlayView.MenuItemSpec("sculpt_brush_8", getString(R.string.sculpt_mask))
+                        )
+                    )
+                )
+                items.add(ContextMenuOverlayView.MenuItemSpec("sculpt_invert", getString(if (sculptInvert) R.string.sculpt_add else R.string.sculpt_sub)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("sculpt_sym_x", getString(R.string.sculpt_sym_x)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("div1", "", isDivider = true))
+                items.add(ContextMenuOverlayView.MenuItemSpec("sculpt_remesh", getString(R.string.sculpt_remesh)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("sculpt_clear_mask", getString(R.string.sculpt_clear_mask)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("div2", "", isDivider = true))
+                items.add(ContextMenuOverlayView.MenuItemSpec("mode_object", getString(R.string.ctx_mode_object)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("mode_edit", getString(R.string.ctx_mode_edit)))
             }
             EngineBridge.MODE_PAINT -> {
                 title = getString(R.string.ctx_title_paint)
@@ -2731,6 +3245,7 @@ class MainActivity : AppCompatActivity() {
                     else -> R.string.dissolve_faces
                 }
 
+                // 1-tap primary modeling actions at top
                 items.add(
                     ContextMenuOverlayView.MenuItemSpec(
                         "cat_extrude", getString(R.string.ctx_cat_extrude), isAccent = true,
@@ -2742,26 +3257,24 @@ class MainActivity : AppCompatActivity() {
                         )
                     )
                 )
+                items.add(ContextMenuOverlayView.MenuItemSpec("inset", getString(R.string.ctx_inset)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("bevel", getString(R.string.ctx_bevel)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("loop_cut", getString(R.string.ctx_loop_cut)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("connect_cut", getString(R.string.ctx_connect_cut)))
+                items.add(ContextMenuOverlayView.MenuItemSpec("div1", "", isDivider = true))
                 items.add(
                     ContextMenuOverlayView.MenuItemSpec(
-                        "cat_cut", getString(R.string.ctx_cat_cut),
+                        "cat_topology", getString(R.string.ctx_cat_topology),
                         children = listOf(
-                            ContextMenuOverlayView.MenuItemSpec("connect_cut", getString(R.string.ctx_connect_cut), isAccent = true),
-                            ContextMenuOverlayView.MenuItemSpec("loop_cut", getString(R.string.ctx_loop_cut)),
                             ContextMenuOverlayView.MenuItemSpec("subdiv", getString(R.string.ctx_subdiv)),
-                            ContextMenuOverlayView.MenuItemSpec("bevel", getString(R.string.ctx_bevel)),
-                            ContextMenuOverlayView.MenuItemSpec("inset", getString(R.string.ctx_inset))
-                        )
-                    )
-                )
-                items.add(
-                    ContextMenuOverlayView.MenuItemSpec(
-                        "cat_faces", getString(R.string.ctx_cat_faces),
-                        children = listOf(
-                            ContextMenuOverlayView.MenuItemSpec("bridge", getString(R.string.ctx_bridge), isAccent = true),
+                            ContextMenuOverlayView.MenuItemSpec("bridge", getString(R.string.ctx_bridge)),
                             ContextMenuOverlayView.MenuItemSpec("fill", getString(R.string.ctx_fill)),
+                            ContextMenuOverlayView.MenuItemSpec("grid_fill", getString(R.string.ctx_grid_fill)),
+                            ContextMenuOverlayView.MenuItemSpec("tris_to_quads", getString(R.string.ctx_tris_to_quads), isAccent = true),
                             ContextMenuOverlayView.MenuItemSpec("triangulate", getString(R.string.ctx_triangulate)),
-                            ContextMenuOverlayView.MenuItemSpec("flip_normals", getString(R.string.ctx_flip_normals))
+                            ContextMenuOverlayView.MenuItemSpec("flip_normals", getString(R.string.ctx_flip_normals)),
+                            ContextMenuOverlayView.MenuItemSpec("merge_center", getString(R.string.ctx_merge_center)),
+                            ContextMenuOverlayView.MenuItemSpec("merge_dist", getString(R.string.ctx_merge_dist))
                         )
                     )
                 )
@@ -2776,16 +3289,6 @@ class MainActivity : AppCompatActivity() {
                         )
                     )
                 )
-                items.add(
-                    ContextMenuOverlayView.MenuItemSpec(
-                        "cat_merge", getString(R.string.ctx_cat_merge),
-                        children = listOf(
-                            ContextMenuOverlayView.MenuItemSpec("merge_center", getString(R.string.ctx_merge_center)),
-                            ContextMenuOverlayView.MenuItemSpec("merge_dist", getString(R.string.ctx_merge_dist))
-                        )
-                    )
-                )
-                items.add(ContextMenuOverlayView.MenuItemSpec("div1", "", isDivider = true))
                 items.add(ContextMenuOverlayView.MenuItemSpec("dup", getString(R.string.ctx_duplicate)))
                 items.add(
                     ContextMenuOverlayView.MenuItemSpec(
@@ -2817,10 +3320,56 @@ class MainActivity : AppCompatActivity() {
             "bridge" -> runBridgeEdgeLoops()
             "circle" -> runCircleSelected()
             "fill" -> performFill()
+            "grid_fill" -> performGridFill()
             "to_sphere" -> runLastOpAction { EngineBridge.nativeToSphere(1.0f) }
             "smooth" -> runLastOpAction { EngineBridge.nativeSmoothVertices(0.5f, 1) }
             "decimate" -> runDecimate(0.5f)
             "triangulate" -> runSimpleOp { EngineBridge.nativeTriangulate() }
+            "tris_to_quads" -> {
+                viewport.queueEvent {
+                    val ok = EngineBridge.nativeTrisToQuads()
+                    viewport.requestRender()
+                    runOnUiThread {
+                        if (!ok) Toast.makeText(this, R.string.msg_quads_failed, Toast.LENGTH_SHORT).show()
+                        else refreshStateFromEngine()
+                    }
+                }
+            }
+            "face_orientation" -> {
+                currentShadingMode = if (currentShadingMode == EngineBridge.SHADING_FACE_ORIENTATION) {
+                    EngineBridge.SHADING_CLAY
+                } else {
+                    EngineBridge.SHADING_FACE_ORIENTATION
+                }
+                btnShading.isSelected = (currentShadingMode != EngineBridge.SHADING_CLAY)
+                viewport.postEngineAction({ EngineBridge.nativeSetShadingMode(currentShadingMode) }, false)
+            }
+            "sculpt_invert" -> {
+                sculptInvert = !sculptInvert
+                updateSculptUI()
+                syncSculptParamsToEngine()
+            }
+            "sculpt_sym_x" -> {
+                sculptSymX = !sculptSymX
+                updateSculptUI()
+                syncSculptParamsToEngine()
+            }
+            "sculpt_clear_mask" -> {
+                viewport.postEngineAction({ EngineBridge.nativeClearSculptMask() }, true)
+                Toast.makeText(this, R.string.msg_mask_cleared, Toast.LENGTH_SHORT).show()
+            }
+            "sculpt_remesh" -> {
+                viewport.queueEvent {
+                    val ok = EngineBridge.nativeRemeshActive(0f)
+                    viewport.requestRender()
+                    runOnUiThread {
+                        val msg = if (ok) R.string.msg_remesh_done else R.string.msg_remesh_failed
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        if (ok) refreshStateFromEngine()
+                    }
+                }
+            }
+            "mode_sculpt" -> setSelectionMode(EngineBridge.MODE_SCULPT)
             "flip_normals" -> runSimpleOp { EngineBridge.nativeFlipNormals() }
             "merge_center" -> viewport.postEngineAction({ EngineBridge.nativeMergeSelectedVertices() })
             "merge_dist" -> showMergeByDistanceDialog()
@@ -2857,6 +3406,16 @@ class MainActivity : AppCompatActivity() {
             "dissolve" -> runDissolve()
             "mode_object" -> setSelectionMode(EngineBridge.MODE_OBJECT)
             "mode_edit" -> setSelectionMode(lastEditSubMode)
+            else -> {
+                if (id.startsWith("sculpt_brush_")) {
+                    val b = id.removePrefix("sculpt_brush_").toIntOrNull()
+                    if (b != null) {
+                        sculptBrush = b
+                        updateSculptUI()
+                        viewport.queueEvent { EngineBridge.nativeSetSculptBrush(b) }
+                    }
+                }
+            }
         }
     }
 
@@ -2892,6 +3451,20 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 runOnUiThread { enterKnifeCutMode() }
+            }
+        }
+    }
+
+    private fun performGridFill() {
+        viewport.queueEvent {
+            val ok = EngineBridge.nativeGridFillSelected()
+            viewport.requestRender()
+            runOnUiThread {
+                if (!ok) {
+                    Toast.makeText(this, R.string.msg_grid_fill_failed, Toast.LENGTH_LONG).show()
+                } else {
+                    refreshStateFromEngine()
+                }
             }
         }
     }
@@ -3338,6 +3911,10 @@ class MainActivity : AppCompatActivity() {
             R.id.scrubSculptStrength,
             R.id.scrubSubsurfLevels,
             R.id.scrubEdgeCrease,
+            R.id.scrubArrayCount,
+            R.id.scrubArrayOffsetX,
+            R.id.scrubArrayOffsetY,
+            R.id.scrubArrayOffsetZ,
             R.id.scrubModalLoopSpread,
             R.id.scrubModalLoopSegs,
             R.id.scrubModalInsetThickness,
@@ -3357,6 +3934,7 @@ class MainActivity : AppCompatActivity() {
         contextMenu.applyTheme(tokens)
         pieMenu.applyTheme(tokens)
         selectionBoxOverlay.applyTheme(tokens)
+        orientationGizmo.applyTheme(tokens)
 
         // Sync OpenGL ES 3.0 viewport canvas & grid luminance
         val r = android.graphics.Color.red(tokens.bg) / 255f
@@ -3591,6 +4169,7 @@ class MainActivity : AppCompatActivity() {
         var draftInvertY = prefs.invertOrbitY
         var draftShowGrid = prefs.showGrid
         var draftShowStats = prefs.showStats
+        var draftShowPerfHud = prefs.showPerfHud
         var draftAutoSave = prefs.autoSave
         var draftDefaultBrush = prefs.defaultBrushSelect
 
@@ -3789,6 +4368,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(makeSwitch(R.string.settings_invert_y, draftInvertY) { draftInvertY = it })
         root.addView(makeSwitch(R.string.settings_show_grid, draftShowGrid) { draftShowGrid = it })
         root.addView(makeSwitch(R.string.settings_show_stats, draftShowStats) { draftShowStats = it })
+        root.addView(makeSwitch(R.string.settings_show_perf_hud, draftShowPerfHud) { draftShowPerfHud = it })
         root.addView(makeSwitch(R.string.settings_auto_save, draftAutoSave) { draftAutoSave = it })
         root.addView(makeSwitch(R.string.settings_default_brush, draftDefaultBrush) { draftDefaultBrush = it })
 
@@ -3807,6 +4387,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.invertOrbitY = draftInvertY
                 prefs.showGrid = draftShowGrid
                 prefs.showStats = draftShowStats
+                prefs.showPerfHud = draftShowPerfHud
                 prefs.autoSave = draftAutoSave
                 prefs.defaultBrushSelect = draftDefaultBrush
                 if (langChanged) {

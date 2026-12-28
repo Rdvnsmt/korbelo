@@ -33,12 +33,16 @@ public:
     bool toggleOrthographic();
     void setOrthographic(bool ortho);
     void focusSelected();
+    void getCameraAngles(float& outYaw, float& outPitch) const;
 
     void setSelectionMode(int mode);
     void setTool(int tool);
     void setPaintColor(uint32_t rgba);
     void setWireframe(bool enabled);
     void setXRay(bool enabled);
+    void setShadingMode(int mode);
+    void setReferenceImage(const uint8_t* rgba, int width, int height, int axis, float opacity, float scale);
+    void clearReferenceImage();
     void setBrushSelect(bool enabled);
     void setShowGrid(bool enabled);
     void setSnapIncrement(bool enabled);
@@ -68,6 +72,8 @@ public:
     void setActiveSmoothShading(bool enabled);
     bool setActiveSubsurf(bool enabled, int levels, bool simple);
     bool applyActiveSubsurf();
+    bool setActiveArray(bool enabled, int count, float ox, float oy, float oz);
+    bool applyActiveArray();
     bool setActiveAutoSmoothAngle(float angleDeg);
     bool setActiveSolidify(bool enabled, float thickness);
     bool applyActiveSolidify();
@@ -78,6 +84,8 @@ public:
     int getPivotMode() const { return static_cast<int>(pivotMode_); }
     void setSculptBrush(int brush);
     void setSculptParams(float radius, float strength, bool invert, bool symmetryX);
+    void clearSculptMask();
+    bool remeshActive(float targetEdgeLen);
     void stylusHover(float x, float y);
     bool setSelectedEdgeCrease(float crease);
 
@@ -99,6 +107,7 @@ public:
     bool decimate(float ratio = 0.5f);
     bool bridgeEdgeLoops(int cuts = 0, int twist = 0, bool cubic = false, float strength = 1.0f);
     bool triangulate();
+    bool trisToQuads(float maxAngleDeg = 30.0f);
     bool flipNormals();
     bool connectVertices();
     bool dissolveSelected();
@@ -112,6 +121,7 @@ public:
     void mergeSelectedVertices();
     int32_t mergeByDistance(float threshold);
     bool fillSelected();
+    bool gridFillSelected();
     void deleteSelected();
     void fillSelectedFacesColor(uint32_t rgba);
     void selectAll();
@@ -130,6 +140,15 @@ public:
     std::vector<uint8_t> exportGLB(bool useTextureAtlas = true) const;
     std::vector<uint8_t> saveProject() const;
     bool loadProject(const uint8_t* data, size_t size);
+    int32_t importModel(
+        const uint8_t* data,
+        size_t size,
+        const std::string& filenameHint,
+        bool replaceScene,
+        const uint8_t* baseColorRgba = nullptr,
+        int baseColorW = 0,
+        int baseColorH = 0
+    );
 
 private:
     enum class DragKind {
@@ -203,6 +222,8 @@ private:
     uint32_t paintColorRGBA_ = 0xE86A33FF;
     bool showWireframe_ = false;
     bool xrayMode_ = false;
+    ShadingMode shadingMode_ = ShadingMode::CLAY;
+    RefImageState refImage_{};
     bool brushSelectEnabled_ = false;
     bool showGrid_ = true;
     bool snapIncrementEnabled_ = false;

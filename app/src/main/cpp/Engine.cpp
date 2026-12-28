@@ -1,6 +1,7 @@
 #include "Engine.h"
 
 #include "Exporter.h"
+#include "Importer.h"
 #include "ProjectIO.h"
 
 #include <algorithm>
@@ -91,7 +92,7 @@ void Engine::render() {
 
     const SelectionMode renderMode = (modalKind_ == ModalOpKind::LOOP_CUT) ? SelectionMode::EDGE : selectionMode_;
     const SculptCursorState cursor = (selectionMode_ == SelectionMode::SCULPT) ? sculptCursor_ : SculptCursorState{};
-    renderer_.render(scene_, camera_, renderMode, showWireframe_, xrayMode_, gizmo, showGrid_, cursor);
+    renderer_.render(scene_, camera_, renderMode, showWireframe_, xrayMode_, gizmo, showGrid_, cursor, shadingMode_, refImage_);
 }
 
 Vec3 Engine::axisVector(GizmoAxis axis) {
@@ -252,12 +253,19 @@ bool Engine::raycastFaceOnMesh(
     size_t bestFace = 0;
     Vec3 bestLocalHit{0.0f, 0.0f, 0.0f};
 
+    const size_t vertCount = mesh.vertices.size();
     for (size_t fi = 0; fi < mesh.faces.size(); ++fi) {
-        const auto tris = mesh.triangulateFace(fi);
-        for (const auto& tri : tris) {
-            const Vec3& v0 = mesh.vertices[tri[0]];
-            const Vec3& v1 = mesh.vertices[tri[1]];
-            const Vec3& v2 = mesh.vertices[tri[2]];
+        const auto& idx = mesh.faces[fi].indices;
+        if (idx.size() < 3) continue;
+        const uint32_t i0 = idx[0];
+        if (i0 >= vertCount) continue;
+        const Vec3& v0 = mesh.vertices[i0];
+        for (size_t i = 1; i + 1 < idx.size(); ++i) {
+            const uint32_t i1 = idx[i];
+            const uint32_t i2 = idx[i + 1];
+            if (i1 >= vertCount || i2 >= vertCount) continue;
+            const Vec3& v1 = mesh.vertices[i1];
+            const Vec3& v2 = mesh.vertices[i2];
             float t = 0.0f;
             if (rayIntersectsTriangle(localRay, v0, v1, v2, t, false)) {
                 const Vec3 localHit = localRay.at(t);
@@ -651,11 +659,19 @@ void Engine::raycastFacesAll(
     float boxT = 0.0f;
     if (!rayIntersectsAABB(localRay, box, boxT)) return;
 
+    const size_t vertCount = obj.mesh.vertices.size();
     for (size_t fi = 0; fi < obj.mesh.faces.size(); ++fi) {
-        const auto tris = obj.mesh.triangulateFace(fi);
-        for (const auto& tri : tris) {
+        const auto& idx = obj.mesh.faces[fi].indices;
+        if (idx.size() < 3) continue;
+        const uint32_t i0 = idx[0];
+        if (i0 >= vertCount) continue;
+        const Vec3& v0 = obj.mesh.vertices[i0];
+        for (size_t i = 1; i + 1 < idx.size(); ++i) {
+            const uint32_t i1 = idx[i];
+            const uint32_t i2 = idx[i + 1];
+            if (i1 >= vertCount || i2 >= vertCount) continue;
             float t = 0.0f;
-            if (rayIntersectsTriangle(localRay, obj.mesh.vertices[tri[0]], obj.mesh.vertices[tri[1]], obj.mesh.vertices[tri[2]], t, false)) {
+            if (rayIntersectsTriangle(localRay, v0, obj.mesh.vertices[i1], obj.mesh.vertices[i2], t, false)) {
                 outFaces.push_back(fi);
                 break;
             }
@@ -1110,16 +1126,21 @@ void Engine::stylusDown(float x, float y, float pressure, bool multiSelect) {
             const float rSq = r * r;
             const Vec3 symHit{-localHit.x, localHit.y, localHit.z};
             for (uint32_t i = 0; i < static_cast<uint32_t>(sculptGrabStartVerts_.size()); ++i) {
+                float maskFactor = 1.0f;
+                if (i < activeObj->mesh.sculptMask.size()) {
+                    maskFactor = 1.0f - std::clamp(activeObj->mesh.sculptMask[i], 0.0f, 1.0f);
+                }
+                if (maskFactor <= 0.01f) continue;
                 const float dSq = lengthSq(sculptGrabStartVerts_[i] - localHit);
                 if (dSq < rSq) {
                     const float t = dSq / rSq;
-                    sculptGrabWeights_.emplace_back(i, (1.0f - t) * (1.0f - t));
+                    sculptGrabWeights_.emplace_back(i, (1.0f - t) * (1.0f - t) * maskFactor);
                 }
                 if (sculptSymmetryX_) {
                     const float sSq = lengthSq(sculptGrabStartVerts_[i] - symHit);
                     if (sSq < rSq) {
                         const float t = sSq / rSq;
-                        sculptGrabSymWeights_.emplace_back(i, (1.0f - t) * (1.0f - t));
+                        sculptGrabSymWeights_.emplace_back(i, (1.0f - t) * (1.0f - t) * maskFactor);
                     }
                 }
             }
@@ -1980,7 +2001,7 @@ void Engine::setPivotMode(int mode) {
 
 void Engine::setSculptBrush(int brush) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (brush >= 0 && brush <= 5) {
+    if (brush >= 0 && brush <= 8) {
         sculptBrush_ = static_cast<SculptBrush>(brush);
     }
 }
@@ -2571,6 +2592,18 @@ bool Engine::fillSelected() {
     return false;
 }
 
+bool Engine::gridFillSelected() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    SceneObject* active = scene_.getActiveObject();
+    if (!active || !active->visible) return false;
+    scene_.pushUndo();
+    if (active->mesh.gridFillSelected(selectionMode_)) {
+        return true;
+    }
+    scene_.undo();
+    return false;
+}
+
 bool Engine::subdivide(int cuts, float smoothness) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (modalKind_ != ModalOpKind::NONE) confirmModalOpLocked();
@@ -2721,6 +2754,20 @@ bool Engine::triangulate() {
     if (!active || !active->visible) return false;
     scene_.pushUndo();
     if (!active->mesh.triangulateSelected(selectionMode_)) {
+        scene_.undo();
+        return false;
+    }
+    clearLastOpLocked();
+    return true;
+}
+
+bool Engine::trisToQuads(float maxAngleDeg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (modalKind_ != ModalOpKind::NONE) confirmModalOpLocked();
+    SceneObject* active = scene_.getActiveObject();
+    if (!active || !active->visible) return false;
+    scene_.pushUndo();
+    if (!active->mesh.trisToQuads(maxAngleDeg, selectionMode_)) {
         scene_.undo();
         return false;
     }
@@ -3419,6 +3466,149 @@ bool Engine::loadProject(const uint8_t* data, size_t size) {
     if (ok) {
         camera_.setState(loadedCam);
     }
+    return ok;
+}
+
+int32_t Engine::importModel(
+    const uint8_t* data,
+    size_t size,
+    const std::string& filenameHint,
+    bool replaceScene,
+    const uint8_t* baseColorRgba,
+    int baseColorW,
+    int baseColorH
+) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (modalKind_ != ModalOpKind::NONE) {
+        confirmModalOpLocked();
+    }
+    clearLastOpLocked();
+
+    ImportResult res = Importer::importFromMemory(data, size, filenameHint, baseColorRgba, baseColorW, baseColorH);
+    if (res.error != ImportError::OK) {
+        return static_cast<int32_t>(res.error);
+    }
+
+    AABB combinedBox;
+    for (const auto& io : res.objects) {
+        combinedBox.expand(io.mesh.computeAABB());
+    }
+
+    const bool hasTex = (baseColorRgba != nullptr && baseColorW > 0 && baseColorH > 0);
+    const size_t texBytes = hasTex ? (static_cast<size_t>(baseColorW) * static_cast<size_t>(baseColorH) * 4u) : 0u;
+
+    scene_.pushUndo();
+    if (replaceScene) {
+        std::vector<SceneObject> newObjs;
+        newObjs.reserve(res.objects.size());
+        int32_t nextId = 1;
+        for (auto& io : res.objects) {
+            SceneObject obj;
+            obj.id = nextId++;
+            obj.name = io.name.empty() ? ("Imported " + std::to_string(obj.id)) : io.name;
+            obj.visible = true;
+            obj.mirrorX = false;
+            obj.smoothShading = false;
+            if (hasTex) {
+                obj.baseColorTexRgba.assign(baseColorRgba, baseColorRgba + texBytes);
+                obj.baseColorTexW = baseColorW;
+                obj.baseColorTexH = baseColorH;
+                obj.baseColorTexVersion = 1u;
+            }
+            io.mesh.ensureSelectionArrays();
+            io.mesh.markDirty();
+            obj.mesh = std::move(io.mesh);
+            newObjs.push_back(std::move(obj));
+        }
+        scene_.clearAndReplace(std::move(newObjs), 1, nextId);
+    } else {
+        for (auto& io : res.objects) {
+            const int32_t newId = scene_.addImportedMesh(io.name, std::move(io.mesh));
+            if (hasTex) {
+                if (SceneObject* added = scene_.findObject(newId)) {
+                    added->baseColorTexRgba.assign(baseColorRgba, baseColorRgba + texBytes);
+                    added->baseColorTexW = baseColorW;
+                    added->baseColorTexH = baseColorH;
+                    added->baseColorTexVersion = 1u;
+                }
+            }
+        }
+    }
+
+    selectionMode_ = SelectionMode::OBJECT;
+    if (combinedBox.isValid()) {
+        camera_.focusOn(combinedBox);
+    }
+    return static_cast<int32_t>(ImportError::OK);
+}
+
+void Engine::getCameraAngles(float& outYaw, float& outPitch) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const CameraState& st = camera_.getState();
+    outYaw = st.yaw;
+    outPitch = st.pitch;
+}
+
+void Engine::setShadingMode(int mode) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    shadingMode_ = static_cast<ShadingMode>(std::clamp(mode, 0, 3));
+}
+
+void Engine::setReferenceImage(const uint8_t* rgba, int width, int height, int axis, float opacity, float scale) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!rgba || width <= 0 || height <= 0) {
+        refImage_.enabled = false;
+        refImage_.rgba.clear();
+        return;
+    }
+    const size_t bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
+    refImage_.rgba.assign(rgba, rgba + bytes);
+    refImage_.width = width;
+    refImage_.height = height;
+    refImage_.axis = std::clamp(axis, 0, 2);
+    refImage_.opacity = std::clamp(opacity, 0.05f, 1.0f);
+    refImage_.scale = std::clamp(scale, 0.5f, 20.0f);
+    refImage_.enabled = true;
+    ++refImage_.version;
+}
+
+void Engine::clearReferenceImage() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    refImage_.enabled = false;
+    refImage_.rgba.clear();
+    refImage_.width = 0;
+    refImage_.height = 0;
+    ++refImage_.version;
+}
+
+bool Engine::setActiveArray(bool enabled, int count, float ox, float oy, float oz) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return scene_.setActiveArray(enabled, count, {ox, oy, oz});
+}
+
+bool Engine::applyActiveArray() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!scene_.getActiveObject()) return false;
+    scene_.pushUndo();
+    const bool ok = scene_.applyActiveArray();
+    if (!ok) scene_.undo();
+    return ok;
+}
+
+void Engine::clearSculptMask() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (SceneObject* active = scene_.getActiveObject()) {
+        active->mesh.clearSculptMask();
+    }
+}
+
+bool Engine::remeshActive(float targetEdgeLen) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    SceneObject* active = scene_.getActiveObject();
+    if (!active) return false;
+    scene_.pushUndo();
+    const bool ok = active->mesh.remeshUniform(targetEdgeLen);
+    if (!ok) scene_.undo();
     return ok;
 }
 

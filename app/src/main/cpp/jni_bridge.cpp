@@ -415,6 +415,12 @@ Java_com_korbelo_app_EngineBridge_nativeTriangulate(JNIEnv* /*env*/, jclass /*cl
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_korbelo_app_EngineBridge_nativeTrisToQuads(JNIEnv* /*env*/, jclass /*clazz*/) {
+    auto* eng = getEngine();
+    return (eng && eng->trisToQuads(30.0f)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_korbelo_app_EngineBridge_nativeFlipNormals(JNIEnv* /*env*/, jclass /*clazz*/) {
     auto* eng = getEngine();
     return (eng && eng->flipNormals()) ? JNI_TRUE : JNI_FALSE;
@@ -552,6 +558,12 @@ Java_com_korbelo_app_EngineBridge_nativeFillSelected(JNIEnv* /*env*/, jclass /*c
     return (eng && eng->fillSelected()) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_korbelo_app_EngineBridge_nativeGridFillSelected(JNIEnv* /*env*/, jclass /*clazz*/) {
+    auto* eng = getEngine();
+    return (eng && eng->gridFillSelected()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_korbelo_app_EngineBridge_nativeDeleteSelected(JNIEnv* /*env*/, jclass /*clazz*/) {
     if (auto* eng = getEngine()) eng->deleteSelected();
@@ -662,6 +674,128 @@ Java_com_korbelo_app_EngineBridge_nativeLoadProject(JNIEnv* env, jclass /*clazz*
     const bool ok = eng->loadProject(reinterpret_cast<const uint8_t*>(ptr), static_cast<size_t>(len));
     env->ReleaseByteArrayElements(data, ptr, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_korbelo_app_EngineBridge_nativeImportModel(
+    JNIEnv* env, jclass /*clazz*/, jbyteArray data, jstring filenameHint, jboolean replaceScene,
+    jbyteArray baseColorRgba, jint baseColorW, jint baseColorH
+) {
+    auto* eng = getEngine();
+    if (!eng || !data) return 1; // ImportError::INVALID_OR_UNSUPPORTED
+    const jsize len = env->GetArrayLength(data);
+    if (len <= 0) return 1;
+    jbyte* ptr = env->GetByteArrayElements(data, nullptr);
+    if (!ptr) return 1;
+
+    std::string hint;
+    if (filenameHint) {
+        const char* chars = env->GetStringUTFChars(filenameHint, nullptr);
+        if (chars) {
+            hint.assign(chars);
+            env->ReleaseStringUTFChars(filenameHint, chars);
+        }
+    }
+
+    jbyte* texPtr = nullptr;
+    const uint8_t* texData = nullptr;
+    int texW = 0, texH = 0;
+    if (baseColorRgba && baseColorW > 0 && baseColorH > 0) {
+        const jsize texLen = env->GetArrayLength(baseColorRgba);
+        if (texLen >= baseColorW * baseColorH * 4) {
+            texPtr = env->GetByteArrayElements(baseColorRgba, nullptr);
+            if (texPtr) {
+                texData = reinterpret_cast<const uint8_t*>(texPtr);
+                texW = static_cast<int>(baseColorW);
+                texH = static_cast<int>(baseColorH);
+            }
+        }
+    }
+
+    const int32_t rc = eng->importModel(
+        reinterpret_cast<const uint8_t*>(ptr),
+        static_cast<size_t>(len),
+        hint,
+        replaceScene == JNI_TRUE,
+        texData,
+        texW,
+        texH
+    );
+    if (texPtr) env->ReleaseByteArrayElements(baseColorRgba, texPtr, JNI_ABORT);
+    env->ReleaseByteArrayElements(data, ptr, JNI_ABORT);
+    return static_cast<jint>(rc);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_korbelo_app_EngineBridge_nativeGetCameraAngles(JNIEnv* env, jclass /*clazz*/) {
+    float yaw = 0.65f, pitch = 0.45f;
+    if (auto* eng = getEngine()) {
+        eng->getCameraAngles(yaw, pitch);
+    }
+    jfloatArray out = env->NewFloatArray(2);
+    if (out) {
+        jfloat vals[2] = {yaw, pitch};
+        env->SetFloatArrayRegion(out, 0, 2, vals);
+    }
+    return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_korbelo_app_EngineBridge_nativeSetShadingMode(JNIEnv* /*env*/, jclass /*clazz*/, jint mode) {
+    if (auto* eng = getEngine()) eng->setShadingMode(static_cast<int>(mode));
+}
+
+JNIEXPORT void JNICALL
+Java_com_korbelo_app_EngineBridge_nativeSetReferenceImage(
+    JNIEnv* env, jclass /*clazz*/, jbyteArray rgba, jint width, jint height,
+    jint axis, jfloat opacity, jfloat scale
+) {
+    auto* eng = getEngine();
+    if (!eng || !rgba || width <= 0 || height <= 0) return;
+    const jsize len = env->GetArrayLength(rgba);
+    if (len < width * height * 4) return;
+    jbyte* ptr = env->GetByteArrayElements(rgba, nullptr);
+    if (!ptr) return;
+    eng->setReferenceImage(
+        reinterpret_cast<const uint8_t*>(ptr),
+        static_cast<int>(width),
+        static_cast<int>(height),
+        static_cast<int>(axis),
+        opacity,
+        scale
+    );
+    env->ReleaseByteArrayElements(rgba, ptr, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL
+Java_com_korbelo_app_EngineBridge_nativeClearReferenceImage(JNIEnv* /*env*/, jclass /*clazz*/) {
+    if (auto* eng = getEngine()) eng->clearReferenceImage();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_korbelo_app_EngineBridge_nativeSetActiveArray(
+    JNIEnv* /*env*/, jclass /*clazz*/, jboolean enabled, jint count, jfloat ox, jfloat oy, jfloat oz
+) {
+    auto* eng = getEngine();
+    return (eng && eng->setActiveArray(enabled == JNI_TRUE, static_cast<int>(count), ox, oy, oz))
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_korbelo_app_EngineBridge_nativeApplyActiveArray(JNIEnv* /*env*/, jclass /*clazz*/) {
+    auto* eng = getEngine();
+    return (eng && eng->applyActiveArray()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_korbelo_app_EngineBridge_nativeClearSculptMask(JNIEnv* /*env*/, jclass /*clazz*/) {
+    if (auto* eng = getEngine()) eng->clearSculptMask();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_korbelo_app_EngineBridge_nativeRemeshActive(JNIEnv* /*env*/, jclass /*clazz*/, jfloat targetEdgeLen) {
+    auto* eng = getEngine();
+    return (eng && eng->remeshActive(targetEdgeLen)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

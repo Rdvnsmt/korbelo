@@ -41,6 +41,7 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
 layout(location = 3) in float aSelected;
+layout(location = 4) in vec2 aUv;
 
 uniform mat4 uMVP;
 uniform mat4 uModel;
@@ -50,6 +51,7 @@ out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out vec4 vColor;
 out float vSelected;
+out vec2 vUv;
 
 void main() {
     vec4 worldPos = uModel * vec4(aPos, 1.0);
@@ -57,6 +59,7 @@ void main() {
     vWorldNormal = mat3(uNormalMat) * aNormal;
     vColor = aColor;
     vSelected = aSelected;
+    vUv = aUv;
     gl_Position = uMVP * vec4(aPos, 1.0);
 }
 )";
@@ -68,23 +71,63 @@ in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec4 vColor;
 in float vSelected;
+in vec2 vUv;
 
 uniform vec3 uCameraPos;
+uniform mat4 uView;
 uniform float uAlpha;
 uniform float uDarkTheme;
+uniform int uShadingMode;
+uniform int uHasBaseTex;
+uniform sampler2D uBaseColorTex;
 
 out vec4 fragColor;
 
 void main() {
     vec3 n = normalize(vWorldNormal);
+    vec3 rawN = n;
     if (!gl_FrontFacing) {
         n = -n;
     }
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
 
+    // Sample embedded baseColorTexture when present
+    vec3 albedo = (uHasBaseTex != 0) ? (texture(uBaseColorTex, vUv).rgb * vColor.rgb) : vColor.rgb;
     // Base color blended toward Blender selection orange (#FF9429) when selected
     vec3 selOrange = vec3(1.0, 0.5804, 0.1608);
-    vec3 baseCol = mix(vColor.rgb, selOrange, vSelected > 0.5 ? 0.42 : 0.0);
+    vec3 baseCol = mix(albedo, selOrange, vSelected > 0.5 ? 0.35 : 0.0);
+
+    if (uShadingMode == 3) {
+        // Face Orientation: crisp blue (front) / red (back)
+        vec3 foCol = gl_FrontFacing ? vec3(0.18, 0.48, 0.96) : vec3(0.91, 0.25, 0.25);
+        float ndl = 0.45 + 0.55 * max(dot(n, normalize(vec3(0.45, 0.78, 0.42))), 0.0);
+        fragColor = vec4(foCol * ndl, vColor.a * uAlpha);
+        return;
+    }
+
+    if (uShadingMode == 1 || uShadingMode == 2) {
+        // Procedural MatCap in view space
+        vec3 vn = normalize(mat3(uView) * rawN);
+        if (!gl_FrontFacing) vn = -vn;
+        float lx = vn.x * 0.5 + 0.5;
+        float ly = vn.y * 0.5 + 0.5;
+        float dome = clamp(vn.z * 0.5 + 0.5, 0.0, 1.0);
+        float specSpot = pow(max(dot(vn, normalize(vec3(0.35, 0.55, 0.75))), 0.0), uShadingMode == 1 ? 36.0 : 14.0);
+        float rim = pow(clamp(1.0 - max(vn.z, 0.0), 0.0, 1.0), 2.5);
+        vec3 mcCol;
+        if (uShadingMode == 1) {
+            // Silver / Chrome MatCap
+            vec3 env = mix(vec3(0.22, 0.25, 0.30), vec3(0.84, 0.88, 0.94), smoothstep(0.18, 0.92, ly * 0.7 + dome * 0.3));
+            mcCol = env * (0.65 + 0.35 * lx) + vec3(0.95, 0.97, 1.0) * specSpot * 0.65 + vec3(0.70, 0.78, 0.90) * rim * 0.32;
+        } else {
+            // Warm Ceramic / Sculpt Clay MatCap
+            vec3 env = mix(vec3(0.34, 0.22, 0.17), vec3(0.86, 0.72, 0.62), smoothstep(0.15, 0.90, dome * 0.6 + ly * 0.4));
+            mcCol = env + vec3(1.0, 0.94, 0.88) * specSpot * 0.28 + vec3(0.95, 0.84, 0.74) * rim * 0.22;
+        }
+        vec3 tinted = mix(mcCol, selOrange, vSelected > 0.5 ? 0.30 : 0.0);
+        fragColor = vec4(tinted, vColor.a * uAlpha);
+        return;
+    }
 
     // Hemisphere ambient light
     float hemi = n.y * 0.5 + 0.5;
@@ -172,32 +215,6 @@ void main() {
 void pushLine(std::vector<LineVertex>& out, const Vec3& a, const Vec3& b, float r, float g, float bl, float al) {
     out.push_back({a.x, a.y, a.z, r, g, bl, al});
     out.push_back({b.x, b.y, b.z, r, g, bl, al});
-}
-
-void pushBoxLines(std::vector<LineVertex>& out, const Vec3& center, float half, float r, float g, float b, float a) {
-    const Vec3 p000{center.x - half, center.y - half, center.z - half};
-    const Vec3 p100{center.x + half, center.y - half, center.z - half};
-    const Vec3 p110{center.x + half, center.y + half, center.z - half};
-    const Vec3 p010{center.x - half, center.y + half, center.z - half};
-    const Vec3 p001{center.x - half, center.y - half, center.z + half};
-    const Vec3 p101{center.x + half, center.y - half, center.z + half};
-    const Vec3 p111{center.x + half, center.y + half, center.z + half};
-    const Vec3 p011{center.x - half, center.y + half, center.z + half};
-
-    pushLine(out, p000, p100, r, g, b, a);
-    pushLine(out, p100, p110, r, g, b, a);
-    pushLine(out, p110, p010, r, g, b, a);
-    pushLine(out, p010, p000, r, g, b, a);
-
-    pushLine(out, p001, p101, r, g, b, a);
-    pushLine(out, p101, p111, r, g, b, a);
-    pushLine(out, p111, p011, r, g, b, a);
-    pushLine(out, p011, p001, r, g, b, a);
-
-    pushLine(out, p000, p001, r, g, b, a);
-    pushLine(out, p100, p101, r, g, b, a);
-    pushLine(out, p110, p111, r, g, b, a);
-    pushLine(out, p010, p011, r, g, b, a);
 }
 
 void pushCircleLines(
@@ -412,15 +429,27 @@ void Renderer::resetHandlesNoDelete() {
     meshProgram_ = 0;
     lineProgram_ = 0;
     pointProgram_ = 0;
+    refImgProgram_ = 0;
 
     meshLocMVP_ = -1;
     meshLocModel_ = -1;
     meshLocNormalMat_ = -1;
+    meshLocView_ = -1;
     meshLocCameraPos_ = -1;
     meshLocAlpha_ = -1;
     meshLocDarkTheme_ = -1;
+    meshLocShadingMode_ = -1;
+    meshLocHasBaseTex_ = -1;
+    meshLocBaseTex_ = -1;
     lineLocMVP_ = -1;
     pointLocMVP_ = -1;
+    refImgLocMVP_ = -1;
+    refImgLocOpacity_ = -1;
+    refImgLocTex_ = -1;
+    refImgVao_ = 0;
+    refImgVbo_ = 0;
+    refImgTex_ = 0;
+    refImgUploadedVersion_ = 0;
 
     bgVao_ = 0;
     gridVao_ = 0;
@@ -492,10 +521,51 @@ void Renderer::initShaders() {
         meshLocMVP_ = glGetUniformLocation(meshProgram_, "uMVP");
         meshLocModel_ = glGetUniformLocation(meshProgram_, "uModel");
         meshLocNormalMat_ = glGetUniformLocation(meshProgram_, "uNormalMat");
+        meshLocView_ = glGetUniformLocation(meshProgram_, "uView");
         meshLocCameraPos_ = glGetUniformLocation(meshProgram_, "uCameraPos");
         meshLocAlpha_ = glGetUniformLocation(meshProgram_, "uAlpha");
         meshLocDarkTheme_ = glGetUniformLocation(meshProgram_, "uDarkTheme");
+        meshLocShadingMode_ = glGetUniformLocation(meshProgram_, "uShadingMode");
+        meshLocHasBaseTex_ = glGetUniformLocation(meshProgram_, "uHasBaseTex");
+        meshLocBaseTex_ = glGetUniformLocation(meshProgram_, "uBaseColorTex");
     }
+    static const char* kRefImgVert = R"(#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+uniform mat4 uMVP;
+out vec2 vUv;
+void main() {
+    vUv = aUv;
+    gl_Position = uMVP * vec4(aPos, 1.0);
+}
+)";
+    static const char* kRefImgFrag = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uOpacity;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    fragColor = vec4(c.rgb, c.a * uOpacity);
+}
+)";
+    refImgProgram_ = linkProgram(kRefImgVert, kRefImgFrag);
+    if (refImgProgram_) {
+        refImgLocMVP_ = glGetUniformLocation(refImgProgram_, "uMVP");
+        refImgLocOpacity_ = glGetUniformLocation(refImgProgram_, "uOpacity");
+        refImgLocTex_ = glGetUniformLocation(refImgProgram_, "uTex");
+    }
+    glGenVertexArrays(1, &refImgVao_);
+    glGenBuffers(1, &refImgVbo_);
+    glBindVertexArray(refImgVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, refImgVbo_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float) * 5, reinterpret_cast<const void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 5, reinterpret_cast<const void*>(sizeof(float) * 3));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     if (lineProgram_) {
         lineLocMVP_ = glGetUniformLocation(lineProgram_, "uMVP");
     }
@@ -629,6 +699,7 @@ void Renderer::deleteCacheEntry(CachedObjectBuffers& entry) {
     if (entry.lineVao) glDeleteVertexArrays(1, &entry.lineVao);
     if (entry.ptVbo) glDeleteBuffers(1, &entry.ptVbo);
     if (entry.ptVao) glDeleteVertexArrays(1, &entry.ptVao);
+    if (entry.baseTex) glDeleteTextures(1, &entry.baseTex);
     entry = CachedObjectBuffers{};
 }
 
@@ -651,7 +722,10 @@ void Renderer::uploadObjectCache(
         !lightThemeGrid_,
         obj.solidifyEnabled,
         obj.solidifyThickness,
-        obj.autoSmoothAngleDeg
+        obj.autoSmoothAngleDeg,
+        obj.arrayEnabled,
+        obj.arrayCount,
+        obj.arrayOffset
     );
 
     if (!cache.initialized) {
@@ -667,6 +741,8 @@ void Renderer::uploadObjectCache(
         glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(RenderVertex), reinterpret_cast<const void*>(offsetof(RenderVertex, r)));
         glEnableVertexAttribArray(3);
         glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(RenderVertex), reinterpret_cast<const void*>(offsetof(RenderVertex, selected)));
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, sizeof(RenderVertex), reinterpret_cast<const void*>(offsetof(RenderVertex, u)));
 
         glGenVertexArrays(1, &cache.lineVao);
         glGenBuffers(1, &cache.lineVbo);
@@ -692,31 +768,44 @@ void Renderer::uploadObjectCache(
         cache.initialized = true;
     }
 
+    auto uploadBuffer = [](GLuint vbo, const void* ptr, size_t bytes, size_t& capacityBytes) {
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        if (bytes == 0) {
+            return;
+        }
+        if (bytes <= capacityBytes && capacityBytes <= bytes * 4u) {
+            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), ptr);
+        } else {
+            // Allocate with slight headroom when growing so sculpt/edit drags avoid frequent reallocations
+            const size_t allocBytes = (bytes > capacityBytes) ? (bytes + bytes / 4u) : bytes;
+            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(allocBytes), nullptr, GL_DYNAMIC_DRAW);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), ptr);
+            capacityBytes = allocBytes;
+        }
+    };
+
     cache.triCount = static_cast<GLsizei>(data.triangles.size());
-    glBindBuffer(GL_ARRAY_BUFFER, cache.triVbo);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(data.triangles.size() * sizeof(RenderVertex)),
+    uploadBuffer(
+        cache.triVbo,
         data.triangles.empty() ? nullptr : data.triangles.data(),
-        GL_DYNAMIC_DRAW
+        data.triangles.size() * sizeof(RenderVertex),
+        cache.triCapacityBytes
     );
 
     cache.lineCount = static_cast<GLsizei>(data.wireEdges.size());
-    glBindBuffer(GL_ARRAY_BUFFER, cache.lineVbo);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(data.wireEdges.size() * sizeof(LineVertex)),
+    uploadBuffer(
+        cache.lineVbo,
         data.wireEdges.empty() ? nullptr : data.wireEdges.data(),
-        GL_DYNAMIC_DRAW
+        data.wireEdges.size() * sizeof(LineVertex),
+        cache.lineCapacityBytes
     );
 
     cache.ptCount = static_cast<GLsizei>(data.vertices.size());
-    glBindBuffer(GL_ARRAY_BUFFER, cache.ptVbo);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(data.vertices.size() * sizeof(PointVertex)),
+    uploadBuffer(
+        cache.ptVbo,
         data.vertices.empty() ? nullptr : data.vertices.data(),
-        GL_DYNAMIC_DRAW
+        data.vertices.size() * sizeof(PointVertex),
+        cache.ptCapacityBytes
     );
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
@@ -729,6 +818,9 @@ void Renderer::uploadObjectCache(
     cache.subsurfEnabled = obj.subsurfEnabled;
     cache.subsurfLevels = obj.subsurfLevels;
     cache.subsurfSimple = obj.subsurfSimple;
+    cache.arrayEnabled = obj.arrayEnabled;
+    cache.arrayCount = obj.arrayCount;
+    cache.arrayOffset = obj.arrayOffset;
     cache.darkTheme = !lightThemeGrid_;
     cache.isSelected = isSelected;
     cache.selectionMode = mode;
@@ -756,6 +848,84 @@ void Renderer::drawGrid(const Mat4& vp) {
     glLineWidth(1.0f);
     glDrawArrays(GL_LINES, 0, gridVertexCount_);
     glBindVertexArray(0);
+}
+
+void Renderer::drawReferenceImage(const Mat4& vp, const RefImageState& refImage) {
+    if (!refImage.enabled || refImage.rgba.empty() || refImage.width <= 0 || refImage.height <= 0 || !refImgProgram_) {
+        return;
+    }
+    if (refImgTex_ == 0) {
+        glGenTextures(1, &refImgTex_);
+        glBindTexture(GL_TEXTURE_2D, refImgTex_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        refImgUploadedVersion_ = 0;
+    } else {
+        glBindTexture(GL_TEXTURE_2D, refImgTex_);
+    }
+    if (refImgUploadedVersion_ != refImage.version) {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, refImage.width, refImage.height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, refImage.rgba.data());
+        refImgUploadedVersion_ = refImage.version;
+    }
+
+    const float aspect = static_cast<float>(refImage.width) / static_cast<float>(std::max(1, refImage.height));
+    const float halfH = std::clamp(refImage.scale, 0.5f, 20.0f) * 0.5f;
+    const float halfW = halfH * aspect;
+
+    // 6 vertices (x, y, z, u, v)
+    float verts[30];
+    auto setV = [&](int i, float x, float y, float z, float u, float v) {
+        verts[i * 5 + 0] = x;
+        verts[i * 5 + 1] = y;
+        verts[i * 5 + 2] = z;
+        verts[i * 5 + 3] = u;
+        verts[i * 5 + 4] = v;
+    };
+    if (refImage.axis == 1) {
+        // Right plane (YZ at x = 0)
+        setV(0, 0.0f, -halfH, -halfW, 0.0f, 1.0f);
+        setV(1, 0.0f, -halfH,  halfW, 1.0f, 1.0f);
+        setV(2, 0.0f,  halfH,  halfW, 1.0f, 0.0f);
+        setV(3, 0.0f, -halfH, -halfW, 0.0f, 1.0f);
+        setV(4, 0.0f,  halfH,  halfW, 1.0f, 0.0f);
+        setV(5, 0.0f,  halfH, -halfW, 0.0f, 0.0f);
+    } else if (refImage.axis == 2) {
+        // Top plane (XZ at y = 0.01)
+        setV(0, -halfW, 0.01f,  halfH, 0.0f, 1.0f);
+        setV(1,  halfW, 0.01f,  halfH, 1.0f, 1.0f);
+        setV(2,  halfW, 0.01f, -halfH, 1.0f, 0.0f);
+        setV(3, -halfW, 0.01f,  halfH, 0.0f, 1.0f);
+        setV(4,  halfW, 0.01f, -halfH, 1.0f, 0.0f);
+        setV(5, -halfW, 0.01f, -halfH, 0.0f, 0.0f);
+    } else {
+        // Front plane (XY at z = 0)
+        setV(0, -halfW, -halfH, 0.0f, 0.0f, 1.0f);
+        setV(1,  halfW, -halfH, 0.0f, 1.0f, 1.0f);
+        setV(2,  halfW,  halfH, 0.0f, 1.0f, 0.0f);
+        setV(3, -halfW, -halfH, 0.0f, 0.0f, 1.0f);
+        setV(4,  halfW,  halfH, 0.0f, 1.0f, 0.0f);
+        setV(5, -halfW,  halfH, 0.0f, 0.0f, 0.0f);
+    }
+
+    glUseProgram(refImgProgram_);
+    glUniformMatrix4fv(refImgLocMVP_, 1, GL_FALSE, vp.data());
+    glUniform1f(refImgLocOpacity_, std::clamp(refImage.opacity, 0.05f, 1.0f));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, refImgTex_);
+    if (refImgLocTex_ >= 0) glUniform1i(refImgLocTex_, 0);
+
+    glDepthMask(GL_FALSE);
+    glBindVertexArray(refImgVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, refImgVbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDepthMask(GL_TRUE);
 }
 
 void Renderer::drawGizmo(const Mat4& vp, const GizmoRenderState& gizmo) {
@@ -961,7 +1131,9 @@ void Renderer::render(
     bool xrayMode,
     const GizmoRenderState& gizmo,
     bool showGrid,
-    const SculptCursorState& sculptCursor
+    const SculptCursorState& sculptCursor,
+    ShadingMode shadingMode,
+    const RefImageState& refImage
 ) {
     if (!ready_) return;
     if (gridDirty_) {
@@ -980,6 +1152,9 @@ void Renderer::render(
 
     if (showGrid) {
         drawGrid(vp);
+    }
+    if (refImage.enabled) {
+        drawReferenceImage(vp, refImage);
     }
 
     const int32_t activeId = scene.getActiveObjectId();
@@ -1003,12 +1178,35 @@ void Renderer::render(
             || cache.subsurfEnabled != obj.subsurfEnabled
             || cache.subsurfLevels != obj.subsurfLevels
             || cache.subsurfSimple != obj.subsurfSimple
+            || cache.arrayEnabled != obj.arrayEnabled
+            || cache.arrayCount != obj.arrayCount
+            || std::fabs(cache.arrayOffset.x - obj.arrayOffset.x) > 1e-4f
+            || std::fabs(cache.arrayOffset.y - obj.arrayOffset.y) > 1e-4f
+            || std::fabs(cache.arrayOffset.z - obj.arrayOffset.z) > 1e-4f
             || cache.darkTheme != !lightThemeGrid_
             || cache.isSelected != isSelected
             || cache.selectionMode != mode;
 
         if (needsRebuild) {
             uploadObjectCache(cache, obj, isSelected, mode);
+        }
+        if (obj.baseColorTexVersion > 0 && !obj.baseColorTexRgba.empty() &&
+            obj.baseColorTexW > 0 && obj.baseColorTexH > 0 &&
+            cache.uploadedTexVersion != obj.baseColorTexVersion) {
+            if (cache.baseTex == 0) {
+                glGenTextures(1, &cache.baseTex);
+                glBindTexture(GL_TEXTURE_2D, cache.baseTex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            } else {
+                glBindTexture(GL_TEXTURE_2D, cache.baseTex);
+            }
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, obj.baseColorTexW, obj.baseColorTexH, 0,
+                         GL_RGBA, GL_UNSIGNED_BYTE, obj.baseColorTexRgba.data());
+            cache.uploadedTexVersion = obj.baseColorTexVersion;
         }
     }
 
@@ -1017,6 +1215,12 @@ void Renderer::render(
     glPolygonOffset(1.5f, 2.0f);
     glUseProgram(meshProgram_);
     glUniform3f(meshLocCameraPos_, camPos.x, camPos.y, camPos.z);
+    if (meshLocView_ >= 0) {
+        glUniformMatrix4fv(meshLocView_, 1, GL_FALSE, view.data());
+    }
+    if (meshLocShadingMode_ >= 0) {
+        glUniform1i(meshLocShadingMode_, static_cast<int>(shadingMode));
+    }
     if (meshLocAlpha_ >= 0) {
         glUniform1f(meshLocAlpha_, xrayMode ? 0.40f : 1.0f);
     }
@@ -1038,6 +1242,16 @@ void Renderer::render(
         glUniformMatrix4fv(meshLocMVP_, 1, GL_FALSE, mvp.data());
         glUniformMatrix4fv(meshLocModel_, 1, GL_FALSE, model.data());
         glUniformMatrix4fv(meshLocNormalMat_, 1, GL_FALSE, nmat.data());
+
+        const bool hasTex = (it->second.baseTex != 0 && obj.baseColorTexVersion > 0);
+        if (meshLocHasBaseTex_ >= 0) {
+            glUniform1i(meshLocHasBaseTex_, hasTex ? 1 : 0);
+        }
+        if (hasTex) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, it->second.baseTex);
+            if (meshLocBaseTex_ >= 0) glUniform1i(meshLocBaseTex_, 0);
+        }
 
         glBindVertexArray(it->second.triVao);
         glDrawArrays(GL_TRIANGLES, 0, it->second.triCount);

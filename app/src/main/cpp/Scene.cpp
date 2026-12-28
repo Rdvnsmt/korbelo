@@ -150,6 +150,22 @@ int32_t Scene::addPrimitive(PrimitiveType type) {
     return id;
 }
 
+int32_t Scene::addImportedMesh(const std::string& name, EditableMesh mesh) {
+    SceneObject obj;
+    obj.id = nextId_++;
+    obj.name = makeUniqueName(name.empty() ? "Imported" : name);
+    obj.visible = true;
+    obj.mirrorX = false;
+    obj.smoothShading = false;
+    mesh.ensureSelectionArrays();
+    mesh.markDirty();
+    obj.mesh = std::move(mesh);
+    int32_t id = obj.id;
+    objects_.push_back(std::move(obj));
+    activeObjectId_ = id;
+    return id;
+}
+
 SceneObject* Scene::getActiveObject() {
     return findObject(activeObjectId_);
 }
@@ -233,6 +249,9 @@ EditableMesh SceneObject::buildEvaluatedMesh(bool includeMirror, bool includeSub
     }
     if (includeSubsurf && subsurfEnabled && subsurfLevels > 0) {
         result = result.buildSubdividedCopy(subsurfLevels, subsurfSimple);
+    }
+    if (arrayEnabled && arrayCount > 1) {
+        result = result.buildArrayCopy(arrayCount, arrayOffset);
     }
     return result;
 }
@@ -473,6 +492,25 @@ bool Scene::setActiveSubsurf(bool enabled, int levels, bool simple) {
     return true;
 }
 
+bool Scene::setActiveArray(bool enabled, int count, const Vec3& offset) {
+    SceneObject* obj = getActiveObject();
+    if (!obj) return false;
+    obj->arrayEnabled = enabled;
+    obj->arrayCount = std::clamp(count, 1, 20);
+    obj->arrayOffset = offset;
+    return true;
+}
+
+bool Scene::applyActiveArray() {
+    SceneObject* obj = getActiveObject();
+    if (!obj || !obj->arrayEnabled || obj->arrayCount <= 1) return false;
+    obj->mesh = obj->mesh.buildArrayCopy(obj->arrayCount, obj->arrayOffset);
+    obj->arrayEnabled = false;
+    obj->arrayCount = 1;
+    obj->mesh.markDirty();
+    return true;
+}
+
 bool Scene::applyActiveSubsurf() {
     SceneObject* obj = getActiveObject();
     if (!obj || !obj->subsurfEnabled || obj->subsurfLevels <= 0) return false;
@@ -576,6 +614,9 @@ std::string Scene::buildStateJson(SelectionMode mode, ToolType tool, bool wirefr
             << "\"subsurfEnabled\":" << (o.subsurfEnabled ? "true" : "false") << ","
             << "\"subsurfLevels\":" << o.subsurfLevels << ","
             << "\"subsurfSimple\":" << (o.subsurfSimple ? "true" : "false") << ","
+            << "\"arrayEnabled\":" << (o.arrayEnabled ? "true" : "false") << ","
+            << "\"arrayCount\":" << o.arrayCount << ","
+            << "\"arrayOffset\":[" << o.arrayOffset.x << "," << o.arrayOffset.y << "," << o.arrayOffset.z << "],"
             << "\"verts\":" << o.mesh.vertices.size() << ","
             << "\"faces\":" << o.mesh.faces.size()
             << "}";

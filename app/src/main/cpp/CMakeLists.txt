@@ -11,6 +11,7 @@ set(CORE_SOURCES
     Scene.cpp
     Camera.cpp
     Exporter.cpp
+    Importer.cpp
     ProjectIO.cpp
 )
 

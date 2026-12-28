@@ -20,6 +20,15 @@ object EngineBridge {
     const val SCULPT_INFLATE = 3
     const val SCULPT_FLATTEN = 4
     const val SCULPT_CREASE = 5
+    const val SCULPT_CLAY_STRIPS = 6
+    const val SCULPT_PINCH = 7
+    const val SCULPT_MASK = 8
+
+    // Shading modes (matching Types.h)
+    const val SHADING_CLAY = 0
+    const val SHADING_MATCAP_SILVER = 1
+    const val SHADING_MATCAP_CERAMIC = 2
+    const val SHADING_FACE_ORIENTATION = 3
 
     // Tools (matching Types.h)
     const val TOOL_SELECT = 0
@@ -74,6 +83,13 @@ object EngineBridge {
 
     const val PIVOT_MEDIAN = 0
     const val PIVOT_INDIVIDUAL = 1
+
+    // Import error codes (matching Importer.h)
+    const val IMPORT_OK = 0
+    const val IMPORT_ERR_INVALID = 1
+    const val IMPORT_ERR_EMPTY = 2
+    const val IMPORT_ERR_TOO_HIGH_POLY = 3
+    const val IMPORT_ERR_EXTERNAL_BUFFER = 4
 
     external fun nativeInit()
     external fun nativeDestroy()
@@ -150,6 +166,7 @@ object EngineBridge {
     external fun nativeDecimate(ratio: Float): Boolean
     external fun nativeBridgeEdgeLoops(cuts: Int, twist: Int): Boolean
     external fun nativeTriangulate(): Boolean
+    external fun nativeTrisToQuads(): Boolean
     external fun nativeFlipNormals(): Boolean
     external fun nativeConnectVertices(): Boolean
     external fun nativeDissolveSelected(): Boolean
@@ -184,6 +201,7 @@ object EngineBridge {
     external fun nativeMergeSelectedVertices()
     external fun nativeMergeByDistance(threshold: Float): Int
     external fun nativeFillSelected(): Boolean
+    external fun nativeGridFillSelected(): Boolean
     external fun nativeDeleteSelected()
     external fun nativeFillSelectedFacesColor(rgba: Int)
 
@@ -204,4 +222,22 @@ object EngineBridge {
     external fun nativeExportGLB(useTextureAtlas: Boolean = true): ByteArray
     external fun nativeSaveProject(): ByteArray
     external fun nativeLoadProject(data: ByteArray): Boolean
+    external fun nativeImportModel(
+        data: ByteArray,
+        filenameHint: String,
+        replaceScene: Boolean,
+        baseColorRgba: ByteArray? = null,
+        baseColorW: Int = 0,
+        baseColorH: Int = 0
+    ): Int
+    external fun nativeGetCameraAngles(): FloatArray
+    external fun nativeSetShadingMode(mode: Int)
+    external fun nativeSetReferenceImage(
+        rgba: ByteArray, width: Int, height: Int, axis: Int, opacity: Float, scale: Float
+    )
+    external fun nativeClearReferenceImage()
+    external fun nativeSetActiveArray(enabled: Boolean, count: Int, ox: Float, oy: Float, oz: Float): Boolean
+    external fun nativeApplyActiveArray(): Boolean
+    external fun nativeClearSculptMask()
+    external fun nativeRemeshActive(targetEdgeLen: Float): Boolean
 }

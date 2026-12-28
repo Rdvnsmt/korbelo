@@ -346,10 +346,15 @@ std::vector<Vec3> EditableMesh::computeVertexNormals() const {
 }
 
 AABB EditableMesh::computeAABB() const {
+    if (cachedAABBVersion_ == dirtyVersion) {
+        return cachedAABB_;
+    }
     AABB box;
     for (const Vec3& v : vertices) {
         box.expand(v);
     }
+    cachedAABB_ = box;
+    cachedAABBVersion_ = dirtyVersion;
     return box;
 }
 
@@ -423,6 +428,9 @@ std::vector<EdgeKey> EditableMesh::getUniqueEdges() const {
 void EditableMesh::ensureSelectionArrays() {
     if (selectedVertices.size() != vertices.size()) {
         selectedVertices.resize(vertices.size(), false);
+    }
+    if (sculptMask.size() != vertices.size()) {
+        sculptMask.resize(vertices.size(), 0.0f);
     }
     const uint32_t vCount = static_cast<uint32_t>(vertices.size());
     for (auto it = selectedEdges.begin(); it != selectedEdges.end(); ) {
@@ -1576,6 +1584,177 @@ bool EditableMesh::insetSelectedFaces(float amount, bool individual, float depth
         faces.push_back(std::move(border));
     }
 
+    ensureSelectionArrays();
+    markDirty();
+    return true;
+}
+
+bool EditableMesh::gridFillSelected(SelectionMode mode) {
+    ensureSelectionArrays();
+    const size_t vCount = vertices.size();
+    if (vCount < 4) return false;
+
+    auto buildCoonsQuads = [&](const std::vector<uint32_t>& loop, uint32_t colorRGBA, std::vector<Face>& outQuads) -> bool {
+        const size_t N = loop.size();
+        if (N < 4 || (N % 2) != 0) return false;
+        const size_t half = N / 2;
+        const size_t cols = std::max<size_t>(1, half / 2);
+        const size_t rows = half - cols;
+        if (cols < 1 || rows < 1) return false;
+
+        // Grid G[rows+1][cols+1] mapped counterclockwise around loop L[0..N-1]:
+        // Bottom row (r=0, c=0..cols):          L[0 .. cols]
+        // Right col  (c=cols, r=0..rows):       L[cols .. cols+rows]
+        // Top row    (r=rows, c=cols..0):       L[cols+rows .. 2*cols+rows]
+        // Left col   (c=0, r=rows..0):          L[2*cols+rows .. N-1], wrap L[0]
+        std::vector<std::vector<uint32_t>> grid(rows + 1, std::vector<uint32_t>(cols + 1, 0));
+        for (size_t c = 0; c <= cols; ++c) grid[0][c] = loop[c];
+        for (size_t r = 0; r <= rows; ++r) grid[r][cols] = loop[cols + r];
+        for (size_t c = 0; c <= cols; ++c) grid[rows][cols - c] = loop[cols + rows + c];
+        for (size_t r = 1; r < rows; ++r) grid[rows - r][0] = loop[2 * cols + rows + r];
+
+        const Vec3 p00 = vertices[grid[0][0]];
+        const Vec3 p10 = vertices[grid[0][cols]];
+        const Vec3 p01 = vertices[grid[rows][0]];
+        const Vec3 p11 = vertices[grid[rows][cols]];
+
+        for (size_t r = 1; r < rows; ++r) {
+            const float v = static_cast<float>(r) / static_cast<float>(rows);
+            const Vec3 pLeft = vertices[grid[r][0]];
+            const Vec3 pRight = vertices[grid[r][cols]];
+            for (size_t c = 1; c < cols; ++c) {
+                const float u = static_cast<float>(c) / static_cast<float>(cols);
+                const Vec3 pBot = vertices[grid[0][c]];
+                const Vec3 pTop = vertices[grid[rows][c]];
+
+                const Vec3 pu = lerp(pLeft, pRight, u);
+                const Vec3 pv = lerp(pBot, pTop, v);
+                const Vec3 pBilin = lerp(lerp(p00, p10, u), lerp(p01, p11, u), v);
+                const Vec3 pos = pu + pv - pBilin;
+
+                const uint32_t vi = static_cast<uint32_t>(vertices.size());
+                vertices.push_back(pos);
+                selectedVertices.push_back(false);
+                sculptMask.push_back(0.0f);
+                grid[r][c] = vi;
+            }
+        }
+
+        for (size_t r = 0; r < rows; ++r) {
+            for (size_t c = 0; c < cols; ++c) {
+                Face q;
+                q.indices = {grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]};
+                q.colorRGBA = colorRGBA;
+                q.selected = true;
+                outQuads.push_back(std::move(q));
+            }
+        }
+        return true;
+    };
+
+    // Case 1: FACE mode — convert selected even n-gon caps (6, 8, 12, 16...) into clean quad grids
+    if (mode == SelectionMode::FACE) {
+        std::vector<Face> newFaces;
+        newFaces.reserve(faces.size() + 32);
+        bool changed = false;
+        for (const Face& f : faces) {
+            if (f.selected && f.indices.size() >= 6 && (f.indices.size() % 2) == 0) {
+                std::vector<Face> quads;
+                if (buildCoonsQuads(f.indices, f.colorRGBA, quads)) {
+                    for (Face& q : quads) newFaces.push_back(std::move(q));
+                    changed = true;
+                    continue;
+                }
+            }
+            newFaces.push_back(f);
+        }
+        if (changed) {
+            faces = std::move(newFaces);
+            ensureSelectionArrays();
+            markDirty();
+        }
+        return changed;
+    }
+
+    // Case 2: EDGE or VERTEX mode — trace a single even closed loop from selection
+    std::vector<EdgeKey> loopEdges;
+    if (mode == SelectionMode::EDGE) {
+        loopEdges.assign(selectedEdges.begin(), selectedEdges.end());
+    } else {
+        std::unordered_set<uint32_t> selV;
+        for (size_t i = 0; i < std::min(selectedVertices.size(), vCount); ++i) {
+            if (selectedVertices[i]) selV.insert(static_cast<uint32_t>(i));
+        }
+        std::set<EdgeKey> seen;
+        for (const Face& f : faces) {
+            const size_t fn = f.indices.size();
+            for (size_t i = 0; i < fn; ++i) {
+                const uint32_t a = f.indices[i];
+                const uint32_t b = f.indices[(i + 1) % fn];
+                if (selV.count(a) && selV.count(b)) seen.insert(EdgeKey(a, b));
+            }
+        }
+        loopEdges.assign(seen.begin(), seen.end());
+    }
+
+    if (loopEdges.size() < 4 || (loopEdges.size() % 2) != 0) return false;
+
+    std::unordered_map<uint32_t, std::vector<uint32_t>> adj;
+    for (const EdgeKey& e : loopEdges) {
+        if (e.a >= vCount || e.b >= vCount || e.a == e.b) return false;
+        adj[e.a].push_back(e.b);
+        adj[e.b].push_back(e.a);
+    }
+    for (const auto& kv : adj) {
+        if (kv.second.size() != 2) return false;
+    }
+
+    std::vector<uint32_t> loop;
+    loop.reserve(adj.size());
+    const uint32_t start = loopEdges.front().a;
+    uint32_t prev = UINT32_MAX;
+    uint32_t cur = start;
+    for (size_t step = 0; step < adj.size(); ++step) {
+        loop.push_back(cur);
+        const auto& nbrs = adj[cur];
+        uint32_t next = (nbrs[0] != prev) ? nbrs[0] : nbrs[1];
+        prev = cur;
+        cur = next;
+    }
+    if (cur != start || loop.size() < 4 || (loop.size() % 2) != 0) return false;
+
+    // Orient loop to oppose existing half-edges (proper outward CCW winding)
+    using DE = std::pair<uint32_t, uint32_t>;
+    std::set<DE> existingDE;
+    uint32_t inheritColor = kDefaultClayColorRGBA;
+    bool hasColor = false;
+    for (const Face& f : faces) {
+        const size_t fn = f.indices.size();
+        for (size_t i = 0; i < fn; ++i) {
+            existingDE.insert({f.indices[i], f.indices[(i + 1) % fn]});
+        }
+    }
+    int sameDir = 0, oppDir = 0;
+    for (size_t i = 0; i < loop.size(); ++i) {
+        const uint32_t a = loop[i];
+        const uint32_t b = loop[(i + 1) % loop.size()];
+        if (existingDE.count({a, b})) ++sameDir;
+        if (existingDE.count({b, a})) ++oppDir;
+    }
+    if (sameDir > oppDir) {
+        std::reverse(loop.begin(), loop.end());
+    }
+    std::unordered_set<uint32_t> loopSet(loop.begin(), loop.end());
+    for (const Face& f : faces) {
+        for (uint32_t vi : f.indices) {
+            if (loopSet.count(vi)) { inheritColor = f.colorRGBA; hasColor = true; break; }
+        }
+        if (hasColor) break;
+    }
+
+    std::vector<Face> quads;
+    if (!buildCoonsQuads(loop, inheritColor, quads)) return false;
+    for (Face& q : quads) faces.push_back(std::move(q));
     ensureSelectionArrays();
     markDirty();
     return true;
@@ -4210,6 +4389,161 @@ bool EditableMesh::bridgeEdgeLoops(SelectionMode mode, int cuts, int twist, bool
     return true;
 }
 
+bool EditableMesh::trisToQuads(float maxAngleDeg, SelectionMode mode) {
+    ensureSelectionArrays();
+    if (faces.size() < 2 || vertices.size() < 4) return false;
+
+    bool anySelected = false;
+    if (mode == SelectionMode::FACE) {
+        for (const Face& f : faces) {
+            if (f.selected) { anySelected = true; break; }
+        }
+    }
+
+    auto isEligible = [&](size_t fi) -> bool {
+        const Face& f = faces[fi];
+        if (f.indices.size() != 3) return false;
+        if (anySelected && mode == SelectionMode::FACE && !f.selected) return false;
+        return f.indices[0] < vertices.size() &&
+               f.indices[1] < vertices.size() &&
+               f.indices[2] < vertices.size();
+    };
+
+    auto packHE = [](uint32_t a, uint32_t b) -> uint64_t {
+        return (static_cast<uint64_t>(a) << 32) | static_cast<uint64_t>(b);
+    };
+
+    struct TriEdgeRef {
+        size_t faceIdx = 0;
+        uint32_t oppVert = 0;
+    };
+
+    std::unordered_map<uint64_t, TriEdgeRef> heMap;
+    heMap.reserve(faces.size() * 3u);
+    std::vector<Vec3> fNorms(faces.size(), {0.0f, 1.0f, 0.0f});
+
+    for (size_t fi = 0; fi < faces.size(); ++fi) {
+        if (!isEligible(fi)) continue;
+        const Vec3 n = computeFaceNormal(fi);
+        if (lengthSq(n) <= kEps * kEps) continue;
+        fNorms[fi] = normalize(n);
+        const auto& idx = faces[fi].indices;
+        heMap[packHE(idx[0], idx[1])] = {fi, idx[2]};
+        heMap[packHE(idx[1], idx[2])] = {fi, idx[0]};
+        heMap[packHE(idx[2], idx[0])] = {fi, idx[1]};
+    }
+
+    const float cosLimit = std::cos(degToRad(std::clamp(maxAngleDeg, 1.0f, 89.0f)));
+
+    struct Candidate {
+        size_t f0 = 0;
+        size_t f1 = 0;
+        uint32_t q[4] = {0, 0, 0, 0};
+        float score = 0.0f;
+    };
+    std::vector<Candidate> candidates;
+
+    for (const auto& kv : heMap) {
+        const uint32_t a = static_cast<uint32_t>(kv.first >> 32);
+        const uint32_t b = static_cast<uint32_t>(kv.first & 0xFFFFFFFFu);
+        auto itTwin = heMap.find(packHE(b, a));
+        if (itTwin == heMap.end()) continue;
+
+        const size_t f0 = kv.second.faceIdx;
+        const size_t f1 = itTwin->second.faceIdx;
+        if (f0 >= f1) continue;
+        if (faces[f0].colorRGBA != faces[f1].colorRGBA) continue;
+
+        const uint32_t c = kv.second.oppVert;
+        const uint32_t d = itTwin->second.oppVert;
+        if (c == d || c == a || c == b || d == a || d == b) continue;
+
+        const float coplanarity = dot(fNorms[f0], fNorms[f1]);
+        if (coplanarity < cosLimit) continue;
+
+        const Vec3 nAvg = fNorms[f0] + fNorms[f1];
+        if (lengthSq(nAvg) <= kEps * kEps) continue;
+        const Vec3 nn = normalize(nAvg);
+
+        // Resulting CCW quad preserving winding of both triangles: (a -> d -> b -> c)
+        const uint32_t q[4] = {a, d, b, c};
+        bool convex = true;
+        for (int i = 0; i < 4; ++i) {
+            const Vec3& pPrev = vertices[q[(i + 3) % 4]];
+            const Vec3& pCurr = vertices[q[i]];
+            const Vec3& pNext = vertices[q[(i + 1) % 4]];
+            const Vec3 cr = cross(pNext - pCurr, pPrev - pCurr);
+            if (dot(cr, nn) <= 1e-6f) {
+                convex = false;
+                break;
+            }
+        }
+        if (!convex) continue;
+
+        const float diagLen = length(vertices[b] - vertices[a]);
+        const float outerAvg = 0.25f * (
+            length(vertices[d] - vertices[a]) +
+            length(vertices[b] - vertices[d]) +
+            length(vertices[c] - vertices[b]) +
+            length(vertices[a] - vertices[c])
+        );
+        const float diagRatio = (outerAvg > 1e-5f) ? (diagLen / outerAvg) : 0.0f;
+        candidates.push_back({f0, f1, {q[0], q[1], q[2], q[3]}, coplanarity * 2.0f + diagRatio});
+    }
+
+    if (candidates.empty()) return false;
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& x, const Candidate& y) {
+        return x.score > y.score;
+    });
+
+    std::vector<bool> used(faces.size(), false);
+    std::vector<Face> outFaces;
+    outFaces.reserve(faces.size());
+    size_t mergedCount = 0;
+
+    for (const Candidate& cand : candidates) {
+        if (used[cand.f0] || used[cand.f1]) continue;
+        // Preserve corner UVs when merging; skip merging across UV seams
+        std::vector<Vec2> qUvs;
+        const Face& fa = faces[cand.f0];
+        const Face& fb = faces[cand.f1];
+        if (fa.uvs.size() == 3 && fb.uvs.size() == 3) {
+            auto findUv = [&](const Face& ff, uint32_t v, Vec2& outUv) -> bool {
+                for (int k = 0; k < 3; ++k) {
+                    if (ff.indices[k] == v) { outUv = ff.uvs[k]; return true; }
+                }
+                return false;
+            };
+            Vec2 ua0{}, ua1{}, ub0{}, ub1{}, uc{}, ud{};
+            bool ok = findUv(fa, cand.q[0], ua0) && findUv(fb, cand.q[0], ua1) &&
+                      findUv(fa, cand.q[2], ub0) && findUv(fb, cand.q[2], ub1) &&
+                      findUv(fa, cand.q[3], uc) && findUv(fb, cand.q[1], ud);
+            if (!ok || lengthSq(ua0 - ua1) > 1e-6f || lengthSq(ub0 - ub1) > 1e-6f) {
+                continue;
+            }
+            qUvs = {ua0, ud, ub0, uc};
+        }
+        used[cand.f0] = true;
+        used[cand.f1] = true;
+        Face qf;
+        qf.indices = {cand.q[0], cand.q[1], cand.q[2], cand.q[3]};
+        qf.uvs = std::move(qUvs);
+        qf.colorRGBA = faces[cand.f0].colorRGBA;
+        qf.selected = faces[cand.f0].selected || faces[cand.f1].selected;
+        outFaces.push_back(std::move(qf));
+        ++mergedCount;
+    }
+
+    if (mergedCount == 0) return false;
+    for (size_t fi = 0; fi < faces.size(); ++fi) {
+        if (!used[fi]) outFaces.push_back(std::move(faces[fi]));
+    }
+    faces = std::move(outFaces);
+    ensureSelectionArrays();
+    markDirty();
+    return true;
+}
+
 bool EditableMesh::triangulateSelected(SelectionMode mode) {
     ensureSelectionArrays();
     if (faces.empty()) return false;
@@ -6160,10 +6494,26 @@ bool EditableMesh::applySculptDab(
         const float dSq = lengthSq(vertices[i] - localCenter);
         if (dSq >= rSq) continue;
         const float t = dSq / rSq;
-        const float w = (1.0f - t) * (1.0f - t);
+        float w = (1.0f - t) * (1.0f - t);
+        if (brush != SculptBrush::MASK && i < sculptMask.size()) {
+            const float m = std::clamp(sculptMask[i], 0.0f, 1.0f);
+            if (m >= 0.99f) continue;
+            w *= (1.0f - m);
+        }
         if (w > 1e-5f) affected.emplace_back(i, w);
     }
     if (affected.empty()) return false;
+
+    if (brush == SculptBrush::MASK) {
+        ensureSelectionArrays();
+        const float target = invert ? 0.0f : 1.0f;
+        for (const auto& [vi, w] : affected) {
+            const float blend = std::clamp(s * w * 0.85f, 0.0f, 1.0f);
+            sculptMask[vi] = sculptMask[vi] + (target - sculptMask[vi]) * blend;
+        }
+        markDirty();
+        return true;
+    }
 
     if (brush == SculptBrush::DRAW) {
         const std::vector<Vec3> vNorm = computeVertexNormals();
@@ -6172,18 +6522,23 @@ bool EditableMesh::applySculptDab(
             if (vi < vNorm.size()) avgN += vNorm[vi] * w;
         }
         const Vec3 dir = (lengthSq(avgN) > kEps * kEps) ? normalize(avgN) : refN;
-        const float step = sign * s * r * 0.24f;
+        const float step = sign * s * r * 0.22f;
         for (const auto& [vi, w] : affected) {
             vertices[vi] += dir * (step * w);
         }
     } else if (brush == SculptBrush::INFLATE) {
+        // Balloon/bulbous swell: per-vertex normal expansion + slight radial outward push
         const std::vector<Vec3> vNorm = computeVertexNormals();
-        const float step = sign * s * r * 0.22f;
+        const float step = sign * s * r * 0.26f;
+        const float radStep = sign * s * 0.12f;
         for (const auto& [vi, w] : affected) {
             const Vec3 n = (vi < vNorm.size() && lengthSq(vNorm[vi]) > kEps * kEps) ? normalize(vNorm[vi]) : refN;
-            vertices[vi] += n * (step * w);
+            const Vec3 away = vertices[vi] - localCenter;
+            const Vec3 tangOut = away - refN * dot(away, refN);
+            vertices[vi] += n * (step * w) + tangOut * (radStep * w);
         }
     } else if (brush == SculptBrush::SMOOTH) {
+        // Two-pass Laplacian relaxation for unmistakable smoothing
         std::vector<std::vector<uint32_t>> nbrs(vertices.size());
         for (const Face& f : faces) {
             const size_t n = f.indices.size();
@@ -6198,39 +6553,257 @@ bool EditableMesh::applySculptDab(
         }
         std::vector<Vec3> nextPos;
         nextPos.reserve(affected.size());
-        for (const auto& [vi, w] : affected) {
-            const auto& ns = nbrs[vi];
-            if (ns.empty()) {
-                nextPos.push_back(vertices[vi]);
-                continue;
+        for (int pass = 0; pass < 2; ++pass) {
+            nextPos.clear();
+            for (const auto& [vi, w] : affected) {
+                const auto& ns = nbrs[vi];
+                if (ns.empty()) {
+                    nextPos.push_back(vertices[vi]);
+                    continue;
+                }
+                Vec3 avg{0.0f, 0.0f, 0.0f};
+                for (uint32_t nb : ns) avg += vertices[nb];
+                avg = avg * (1.0f / static_cast<float>(ns.size()));
+                const float f = std::clamp(s * w * 0.72f, 0.0f, 0.90f);
+                nextPos.push_back(vertices[vi] + (avg - vertices[vi]) * f);
             }
-            Vec3 avg{0.0f, 0.0f, 0.0f};
-            for (uint32_t nb : ns) avg += vertices[nb];
-            avg = avg * (1.0f / static_cast<float>(ns.size()));
-            const float f = std::clamp(s * w * 0.55f, 0.0f, 0.85f);
-            nextPos.push_back(vertices[vi] + (avg - vertices[vi]) * f);
-        }
-        for (size_t k = 0; k < affected.size(); ++k) {
-            vertices[affected[k].first] = nextPos[k];
+            for (size_t k = 0; k < affected.size(); ++k) {
+                vertices[affected[k].first] = nextPos[k];
+            }
         }
     } else if (brush == SculptBrush::FLATTEN) {
+        // Project strongly onto the weighted average plane of the brush footprint
+        const std::vector<Vec3> vNorm = computeVertexNormals();
+        Vec3 avgPos{0.0f, 0.0f, 0.0f};
+        Vec3 avgN{0.0f, 0.0f, 0.0f};
+        float wSum = 0.0f;
         for (const auto& [vi, w] : affected) {
-            const float dist = dot(vertices[vi] - localCenter, refN);
-            const float f = std::clamp(s * w * 0.50f, 0.0f, 0.85f);
-            vertices[vi] -= refN * (dist * f);
+            avgPos += vertices[vi] * w;
+            if (vi < vNorm.size()) avgN += vNorm[vi] * w;
+            wSum += w;
+        }
+        const Vec3 planePos = (wSum > kEps) ? (avgPos * (1.0f / wSum)) : localCenter;
+        const Vec3 planeN = (lengthSq(avgN) > kEps * kEps) ? normalize(avgN) : refN;
+        for (const auto& [vi, w] : affected) {
+            const float dist = dot(vertices[vi] - planePos, planeN);
+            const float f = std::clamp(s * w * 0.75f, 0.0f, 0.92f);
+            vertices[vi] -= planeN * (dist * f);
         }
     } else if (brush == SculptBrush::CREASE) {
-        const float pinchFactor = std::clamp(s * 0.28f, 0.0f, 0.45f);
-        const float depthStep = -sign * s * r * 0.20f;
+        // Narrow sharp groove + strong inward pinch
+        const float pinchFactor = std::clamp(s * 0.50f, 0.0f, 0.70f);
+        const float depthStep = -sign * s * r * 0.32f;
+        for (const auto& [vi, w] : affected) {
+            const float wSharp = w * w;
+            const Vec3 toC = localCenter - vertices[vi];
+            const Vec3 tang = toC - refN * dot(toC, refN);
+            vertices[vi] += tang * (pinchFactor * w) + refN * (depthStep * wSharp);
+        }
+    } else if (brush == SculptBrush::CLAY_STRIPS) {
+        // Flat-top ribbon plateau relative to the weighted average plane
+        Vec3 avgPos{0.0f, 0.0f, 0.0f};
+        float wSum = 0.0f;
+        for (const auto& [vi, w] : affected) {
+            avgPos += vertices[vi] * w;
+            wSum += w;
+        }
+        const Vec3 basePos = (wSum > kEps) ? (avgPos * (1.0f / wSum)) : localCenter;
+        const Vec3 targetPlanePt = basePos + refN * (sign * s * r * 0.20f);
+        for (const auto& [vi, w] : affected) {
+            const float dNorm = std::sqrt(std::clamp(lengthSq(vertices[vi] - localCenter) / rSq, 0.0f, 1.0f));
+            const float plateau = std::clamp((1.0f - dNorm) * 2.2f, 0.0f, 1.0f);
+            const float dist = dot(vertices[vi] - targetPlanePt, refN);
+            const float f = std::clamp(s * plateau * 0.70f, 0.0f, 0.90f);
+            vertices[vi] -= refN * (dist * f);
+        }
+    } else if (brush == SculptBrush::PINCH) {
+        // Pure strong tangential gather toward brush center (or spread when Subtract)
+        const float pinchFactor = sign * std::clamp(s * 0.60f, 0.0f, 0.78f);
         for (const auto& [vi, w] : affected) {
             const Vec3 toC = localCenter - vertices[vi];
             const Vec3 tang = toC - refN * dot(toC, refN);
-            vertices[vi] += tang * (pinchFactor * w) + refN * (depthStep * w);
+            vertices[vi] += tang * (pinchFactor * w);
         }
     }
 
     markDirty();
     return true;
+}
+
+void EditableMesh::clearSculptMask() {
+    sculptMask.assign(vertices.size(), 0.0f);
+    markDirty();
+}
+
+bool EditableMesh::remeshUniform(float targetEdgeLen) {
+    if (vertices.empty() || faces.empty()) return false;
+    const AABB box = computeAABB();
+    if (!box.isValid()) return false;
+    const float diag = length(box.size());
+    if (diag <= 1e-5f) return false;
+
+    // Measure actual max edge length so stretched sculpt meshes always refine cleanly
+    float maxEdgeLen = 0.0f;
+    for (const Face& f : faces) {
+        const size_t n = f.indices.size();
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t a = f.indices[i];
+            const uint32_t b = f.indices[(i + 1) % n];
+            if (a < vertices.size() && b < vertices.size()) {
+                const float el = length(vertices[b] - vertices[a]);
+                if (el > maxEdgeLen) maxEdgeLen = el;
+            }
+        }
+    }
+    if (maxEdgeLen <= 1e-5f) return false;
+
+    constexpr size_t kMaxRemeshFaces = 60000u;
+    if (faces.size() >= kMaxRemeshFaces) return false;
+
+    const float target = (targetEdgeLen > 1e-4f)
+        ? std::clamp(targetEdgeLen, diag * 0.02f, diag * 0.45f)
+        : std::clamp(maxEdgeLen * 0.65f, diag * 0.03f, diag * 0.25f);
+    const float splitThreshSq = target * target;
+
+    // Pass 1: Globally mark every edge longer than target ONCE (prevents all T-junction cracks)
+    ensureSelectionArrays();
+    std::map<EdgeKey, uint32_t> midMap;
+    for (const Face& f : faces) {
+        const size_t n = f.indices.size();
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t a = f.indices[i];
+            const uint32_t b = f.indices[(i + 1) % n];
+            if (a >= vertices.size() || b >= vertices.size() || a == b) continue;
+            if (lengthSq(vertices[b] - vertices[a]) <= splitThreshSq) continue;
+            EdgeKey ek(a, b);
+            if (midMap.find(ek) != midMap.end()) continue;
+            const uint32_t mid = static_cast<uint32_t>(vertices.size());
+            vertices.push_back((vertices[a] + vertices[b]) * 0.5f);
+            const float mVal = (sculptMask[a] + sculptMask[b]) * 0.5f;
+            sculptMask.push_back(mVal);
+            selectedVertices.push_back(false);
+            midMap[ek] = mid;
+        }
+    }
+    if (midMap.empty()) return false;
+
+    // Pass 2: Conformal subdivision — every neighbor shares the EXACT same edge midpoint vertex
+    std::vector<Face> nextFaces;
+    nextFaces.reserve(faces.size() * 2u);
+
+    for (const Face& f : faces) {
+        const size_t n = f.indices.size();
+        if (n < 3) continue;
+
+        int splitCount = 0;
+        std::vector<uint32_t> ring;
+        ring.reserve(n * 2u);
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t a = f.indices[i];
+            const uint32_t b = f.indices[(i + 1) % n];
+            ring.push_back(a);
+            auto it = midMap.find(EdgeKey(a, b));
+            if (it != midMap.end()) {
+                ring.push_back(it->second);
+                ++splitCount;
+            }
+        }
+
+        if (splitCount == 0) {
+            nextFaces.push_back(f);
+            continue;
+        }
+
+        if (n == 4 && splitCount == 4) {
+            // Full quad split -> 4 clean quads
+            const uint32_t i0 = ring[0], m01 = ring[1], i1 = ring[2], m12 = ring[3];
+            const uint32_t i2 = ring[4], m23 = ring[5], i3 = ring[6], m30 = ring[7];
+            const uint32_t c = static_cast<uint32_t>(vertices.size());
+            vertices.push_back((vertices[i0] + vertices[i1] + vertices[i2] + vertices[i3]) * 0.25f);
+            sculptMask.push_back((sculptMask[i0] + sculptMask[i1] + sculptMask[i2] + sculptMask[i3]) * 0.25f);
+            selectedVertices.push_back(false);
+            nextFaces.push_back({{i0, m01, c, m30}, f.colorRGBA, false});
+            nextFaces.push_back({{m01, i1, m12, c}, f.colorRGBA, false});
+            nextFaces.push_back({{c, m12, i2, m23}, f.colorRGBA, false});
+            nextFaces.push_back({{m30, c, m23, i3}, f.colorRGBA, false});
+        } else if (n == 3 && splitCount == 3) {
+            // Full triangle split -> 4 clean triangles
+            const uint32_t i0 = ring[0], m01 = ring[1], i1 = ring[2], m12 = ring[3], i2 = ring[4], m20 = ring[5];
+            nextFaces.push_back({{i0, m01, m20}, f.colorRGBA, false});
+            nextFaces.push_back({{m01, i1, m12}, f.colorRGBA, false});
+            nextFaces.push_back({{m20, m12, i2}, f.colorRGBA, false});
+            nextFaces.push_back({{m01, m12, m20}, f.colorRGBA, false});
+        } else if (ring.size() == 4) {
+            // Single split on a triangle -> 2 clean triangles sharing the exact midpoint
+            nextFaces.push_back({{ring[0], ring[1], ring[2]}, f.colorRGBA, false});
+            nextFaces.push_back({{ring[0], ring[2], ring[3]}, f.colorRGBA, false});
+        } else {
+            // Partial split on any quad/n-gon -> watertight fan from centroid (ZERO T-junctions)
+            Vec3 ctr{0.0f, 0.0f, 0.0f};
+            float cm = 0.0f;
+            for (uint32_t vi : ring) {
+                ctr += vertices[vi];
+                cm += sculptMask[vi];
+            }
+            const float invR = 1.0f / static_cast<float>(ring.size());
+            const uint32_t c = static_cast<uint32_t>(vertices.size());
+            vertices.push_back(ctr * invR);
+            sculptMask.push_back(cm * invR);
+            selectedVertices.push_back(false);
+            for (size_t i = 0; i < ring.size(); ++i) {
+                nextFaces.push_back({{ring[i], ring[(i + 1) % ring.size()], c}, f.colorRGBA, false});
+            }
+        }
+    }
+
+    faces = std::move(nextFaces);
+    // Light smoothing pass to relax newly split vertices
+    smoothSelected(0.15f, 1, SelectionMode::OBJECT);
+    ensureSelectionArrays();
+    markDirty();
+    return true;
+}
+
+EditableMesh EditableMesh::buildArrayCopy(int count, const Vec3& offset) const {
+    const int n = std::clamp(count, 1, 20);
+    if (n <= 1 || vertices.empty() || faces.empty()) {
+        return *this;
+    }
+    constexpr size_t kMaxArrayVerts = 250000u;
+    constexpr size_t kMaxArrayFaces = 250000u;
+
+    EditableMesh out;
+    out.vertices.reserve(std::min(vertices.size() * static_cast<size_t>(n), kMaxArrayVerts));
+    out.faces.reserve(std::min(faces.size() * static_cast<size_t>(n), kMaxArrayFaces));
+    out.selectedVertices.reserve(out.vertices.capacity());
+    out.sculptMask.reserve(out.vertices.capacity());
+
+    for (int copy = 0; copy < n; ++copy) {
+        if (copy > 0 && (out.vertices.size() + vertices.size() > kMaxArrayVerts ||
+                         out.faces.size() + faces.size() > kMaxArrayFaces)) {
+            break;
+        }
+        const uint32_t baseV = static_cast<uint32_t>(out.vertices.size());
+        const Vec3 shift = offset * static_cast<float>(copy);
+        for (size_t i = 0; i < vertices.size(); ++i) {
+            out.vertices.push_back(vertices[i] + shift);
+            out.selectedVertices.push_back((copy == 0 && i < selectedVertices.size()) ? selectedVertices[i] : false);
+            out.sculptMask.push_back((i < sculptMask.size()) ? sculptMask[i] : 0.0f);
+        }
+        for (const Face& f : faces) {
+            Face nf;
+            nf.indices.reserve(f.indices.size());
+            for (uint32_t vi : f.indices) {
+                nf.indices.push_back(baseV + vi);
+            }
+            nf.colorRGBA = f.colorRGBA;
+            nf.selected = (copy == 0) && f.selected;
+            out.faces.push_back(std::move(nf));
+        }
+    }
+    out.ensureSelectionArrays();
+    out.markDirty();
+    return out;
 }
 
 EditableMesh EditableMesh::buildSolidifiedCopy(float thickness, float offset) const {
@@ -6274,6 +6847,90 @@ EditableMesh EditableMesh::buildSolidifiedCopy(float thickness, float offset) co
         return std::isfinite(outD.x) && std::isfinite(outD.y) && std::isfinite(outD.z);
     };
 
+    // Track directed half-edges (a -> b) early so we can detect planar open boundary rims
+    std::unordered_map<uint64_t, uint32_t> halfEdgeColor;
+    halfEdgeColor.reserve(faces.size() * 4);
+    auto packHE = [](uint32_t a, uint32_t b) -> uint64_t {
+        return (static_cast<uint64_t>(a) << 32) | static_cast<uint64_t>(b);
+    };
+    for (const Face& f : faces) {
+        const size_t n = f.indices.size();
+        if (n < 3) continue;
+        for (size_t i = 0; i < n; ++i) {
+            halfEdgeColor[packHE(f.indices[i], f.indices[(i + 1) % n])] = f.colorRGBA;
+        }
+    }
+
+    // Trace open boundary loops and store plane normal for planar loops (keeps vase/cup rims flat)
+    std::unordered_map<uint32_t, uint32_t> nextBoundary;
+    for (const auto& kv : halfEdgeColor) {
+        const uint32_t a = static_cast<uint32_t>(kv.first >> 32);
+        const uint32_t b = static_cast<uint32_t>(kv.first & 0xFFFFFFFFu);
+        if (halfEdgeColor.find(packHE(b, a)) == halfEdgeColor.end()) {
+            nextBoundary[a] = b;
+        }
+    }
+
+    std::vector<Vec3> boundaryPlaneNormal(origV, {0.0f, 0.0f, 0.0f});
+    std::vector<bool> hasBoundaryPlane(origV, false);
+    std::unordered_map<uint32_t, bool> visitedBoundary;
+    for (const auto& kv : nextBoundary) {
+        const uint32_t start = kv.first;
+        if (visitedBoundary.count(start)) continue;
+        std::vector<uint32_t> loop;
+        uint32_t cur = start;
+        bool closed = false;
+        while (loop.size() <= nextBoundary.size() + 1) {
+            if (visitedBoundary.count(cur)) {
+                closed = (cur == start);
+                break;
+            }
+            visitedBoundary[cur] = true;
+            loop.push_back(cur);
+            auto itNext = nextBoundary.find(cur);
+            if (itNext == nextBoundary.end()) break;
+            cur = itNext->second;
+            if (cur == start) {
+                closed = true;
+                break;
+            }
+        }
+        if (!closed || loop.size() < 3) continue;
+
+        Vec3 centroid{0.0f, 0.0f, 0.0f};
+        Vec3 loopN{0.0f, 0.0f, 0.0f};
+        const size_t ln = loop.size();
+        for (size_t i = 0; i < ln; ++i) {
+            const Vec3& a = vertices[loop[i]];
+            const Vec3& b = vertices[loop[(i + 1) % ln]];
+            centroid += a;
+            loopN.x += (a.y - b.y) * (a.z + b.z);
+            loopN.y += (a.z - b.z) * (a.x + b.x);
+            loopN.z += (a.x - b.x) * (a.y + b.y);
+        }
+        if (lengthSq(loopN) <= kEps * kEps) continue;
+        loopN = normalize(loopN);
+        centroid = centroid * (1.0f / static_cast<float>(ln));
+
+        float maxRadius = 0.0f;
+        float maxPlaneDist = 0.0f;
+        for (uint32_t vi : loop) {
+            const Vec3 rel = vertices[vi] - centroid;
+            const float r = length(rel);
+            const float pd = std::fabs(dot(rel, loopN));
+            if (r > maxRadius) maxRadius = r;
+            if (pd > maxPlaneDist) maxPlaneDist = pd;
+        }
+        if (maxRadius > 1e-4f && maxPlaneDist < 0.05f * maxRadius) {
+            for (uint32_t vi : loop) {
+                if (vi < origV) {
+                    boundaryPlaneNormal[vi] = loopN;
+                    hasBoundaryPlane[vi] = true;
+                }
+            }
+        }
+    }
+
     out.vertices.resize(origV * 2);
     for (size_t i = 0; i < origV; ++i) {
         Vec3 nSum{0.0f, 0.0f, 0.0f};
@@ -6297,6 +6954,18 @@ EditableMesh EditableMesh::buildSolidifiedCopy(float thickness, float offset) co
         if (!solve3x3(A, rhs, d)) {
             d = nAvg;
         }
+
+        // Keep vertices on planar open rims sliding strictly inside the rim's plane
+        if (hasBoundaryPlane[i]) {
+            const Vec3& loopN = boundaryPlaneNormal[i];
+            const Vec3 dProj = d - loopN * dot(d, loopN);
+            const float projLen = length(dProj);
+            const float denom = dot(dProj, nAvg);
+            if (projLen > 0.25f && denom > 0.25f) {
+                d = dProj * (dot(d, nAvg) / denom);
+            }
+        }
+
         const float dLen = length(d);
         if (dLen > 2.5f) {
             d = d * (2.5f / dLen);
@@ -6305,13 +6974,6 @@ EditableMesh EditableMesh::buildSolidifiedCopy(float thickness, float offset) co
         out.vertices[i] = vertices[i] + d * outerShift;
         out.vertices[origV + i] = vertices[i] + d * innerShift;
     }
-
-    // Track directed half-edges (a -> b) to find open boundary edges
-    std::unordered_map<uint64_t, uint32_t> halfEdgeColor;
-    halfEdgeColor.reserve(faces.size() * 4);
-    auto packHE = [](uint32_t a, uint32_t b) -> uint64_t {
-        return (static_cast<uint64_t>(a) << 32) | static_cast<uint64_t>(b);
-    };
 
     out.faces.reserve(faces.size() * 2 + 16);
     for (const Face& f : faces) {
@@ -6332,13 +6994,6 @@ EditableMesh EditableMesh::buildSolidifiedCopy(float thickness, float offset) co
         fIn.colorRGBA = f.colorRGBA;
         fIn.selected = false;
         out.faces.push_back(std::move(fIn));
-
-        const size_t n = f.indices.size();
-        for (size_t i = 0; i < n; ++i) {
-            uint32_t a = f.indices[i];
-            uint32_t b = f.indices[(i + 1) % n];
-            halfEdgeColor[packHE(a, b)] = f.colorRGBA;
-        }
     }
 
     // Stitch open boundary edges with watertight rim quads
@@ -6370,7 +7025,10 @@ void EditableMesh::buildRenderData(
     bool darkTheme,
     bool solidifyEnabled,
     float solidifyThickness,
-    float autoSmoothAngleDeg
+    float autoSmoothAngleDeg,
+    bool arrayEnabled,
+    int arrayCount,
+    const Vec3& arrayOffset
 ) const {
     out.triangles.clear();
     out.wireEdges.clear();
@@ -6387,9 +7045,15 @@ void EditableMesh::buildRenderData(
 
     const bool useSubsurf = subsurfEnabled && subsurfLevels > 0;
     EditableMesh subdivided;
-    const EditableMesh& surfaceMesh = useSubsurf
+    const EditableMesh& subMesh = useSubsurf
         ? (subdivided = solidMesh.buildSubdividedCopy(subsurfLevels, subsurfSimple))
         : solidMesh;
+
+    const bool useArray = arrayEnabled && arrayCount > 1;
+    EditableMesh arrayed;
+    const EditableMesh& surfaceMesh = useArray
+        ? (arrayed = subMesh.buildArrayCopy(arrayCount, arrayOffset))
+        : subMesh;
 
     const bool useAutoSmooth = smoothShading && autoSmoothAngleDeg < 179.0f;
     std::vector<Vec3> vertNormals;
@@ -6427,10 +7091,16 @@ void EditableMesh::buildRenderData(
             selFlag = 0.35f;
         }
 
-        auto tris = surfaceMesh.triangulateFace(fi);
-        for (const auto& tri : tris) {
+        const bool hasUVs = (f.uvs.size() == f.indices.size());
+        const size_t fn = f.indices.size();
+        const size_t vc = surfaceMesh.vertices.size();
+        if (fn < 3 || f.indices[0] >= vc) continue;
+        for (size_t ti = 1; ti + 1 < fn; ++ti) {
+            const uint32_t triIdx[3] = {f.indices[0], f.indices[ti], f.indices[ti + 1]};
+            const size_t triCorner[3] = {0, ti, ti + 1};
+            if (triIdx[1] >= vc || triIdx[2] >= vc) continue;
             for (int k = 0; k < 3; ++k) {
-                uint32_t vi = tri[k];
+                uint32_t vi = triIdx[k];
                 const Vec3& p = surfaceMesh.vertices[vi];
                 Vec3 n = flatN;
                 if (useAutoSmooth && vi < vertToFaces.size()) {
@@ -6444,11 +7114,24 @@ void EditableMesh::buildRenderData(
                 } else if (smoothShading && vi < vertNormals.size()) {
                     n = vertNormals[vi];
                 }
+                float cr = col.r, cg = col.g, cb = col.b;
+                if (mode == SelectionMode::SCULPT && vi < surfaceMesh.sculptMask.size()) {
+                    const float mv = std::clamp(surfaceMesh.sculptMask[vi], 0.0f, 1.0f);
+                    if (mv > 0.01f) {
+                        const float mk = mv * 0.72f;
+                        cr = cr * (1.0f - mk) + 0.14f * mk;
+                        cg = cg * (1.0f - mk) + 0.14f * mk;
+                        cb = cb * (1.0f - mk) + 0.16f * mk;
+                    }
+                }
+                const float uvU = hasUVs ? f.uvs[triCorner[k]].x : 0.0f;
+                const float uvV = hasUVs ? f.uvs[triCorner[k]].y : 0.0f;
                 out.triangles.push_back({
                     p.x, p.y, p.z,
                     n.x, n.y, n.z,
-                    col.r, col.g, col.b, col.a,
-                    selFlag
+                    cr, cg, cb, col.a,
+                    selFlag,
+                    uvU, uvV
                 });
             }
         }

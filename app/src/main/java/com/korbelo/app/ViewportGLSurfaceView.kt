@@ -28,6 +28,10 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
     var onModalStatusChanged: ((String) -> Unit)? = null
     var onGizmoHudChanged: ((String) -> Unit)? = null
     var onTwoFingerUndo: (() -> Unit)? = null
+    var onThreeFingerRedo: (() -> Unit)? = null
+    var onPerfStatsUpdated: ((fps: Int, frameMs: Float) -> Unit)? = null
+    var onCameraAnglesChanged: ((yaw: Float, pitch: Float) -> Unit)? = null
+    var perfHudEnabled: Boolean = false
     var sculptModeActive: Boolean = false
     var onBoxRectChanged: ((active: Boolean, x0: Float, y0: Float, x1: Float, y1: Float) -> Unit)? = null
     var onKnifeLineChanged: ((active: Boolean, x0: Float, y0: Float, x1: Float, y1: Float, holdLock: Boolean) -> Unit)? = null
@@ -117,6 +121,16 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
     private var twoFingerStartY0: Float = 0f
     private var twoFingerStartX1: Float = 0f
     private var twoFingerStartY1: Float = 0f
+    private var threeFingerTapCandidate: Boolean = false
+    private var threeFingerDownMs: Long = 0L
+    private var threeFingerStartX2: Float = 0f
+    private var threeFingerStartY2: Float = 0f
+
+    // Performance HUD tracking
+    private var smoothedFrameMs: Float = 0f
+    private var lastPerfEmitMs: Long = 0L
+    private var perfFramesInWindow: Int = 0
+    private var lastAngleEmitMs: Long = 0L
 
     private val scaleGestureDetector = ScaleGestureDetector(
         context,
@@ -168,7 +182,42 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        EngineBridge.nativeRender()
+        if (!perfHudEnabled) {
+            EngineBridge.nativeRender()
+        } else {
+            val t0 = System.nanoTime()
+            EngineBridge.nativeRender()
+            val drawMs = (System.nanoTime() - t0) / 1_000_000f
+            smoothedFrameMs = if (smoothedFrameMs <= 0.01f) drawMs else (smoothedFrameMs * 0.8f + drawMs * 0.2f)
+            perfFramesInWindow++
+            val nowMs = SystemClock.uptimeMillis()
+            if (lastPerfEmitMs == 0L) lastPerfEmitMs = nowMs
+            val elapsedMs = nowMs - lastPerfEmitMs
+            if (elapsedMs >= 250L) {
+                val estFps = if (perfFramesInWindow > 1 && elapsedMs > 0L) {
+                    ((perfFramesInWindow * 1000f) / elapsedMs).toInt().coerceIn(1, 240)
+                } else {
+                    (1000f / smoothedFrameMs.coerceAtLeast(4.16f)).toInt().coerceIn(1, 240)
+                }
+                val msSnapshot = smoothedFrameMs
+                perfFramesInWindow = 0
+                lastPerfEmitMs = nowMs
+                post { onPerfStatsUpdated?.invoke(estFps, msSnapshot) }
+            }
+        }
+        val angleCallback = onCameraAnglesChanged
+        if (angleCallback != null) {
+            val nowMs = SystemClock.uptimeMillis()
+            if (nowMs - lastAngleEmitMs >= 32L) {
+                lastAngleEmitMs = nowMs
+                val angles = EngineBridge.nativeGetCameraAngles()
+                if (angles.size >= 2) {
+                    val yaw = angles[0]
+                    val pitch = angles[1]
+                    post { angleCallback(yaw, pitch) }
+                }
+            }
+        }
     }
 
     private fun hasStylusPointer(event: MotionEvent): Boolean {
@@ -493,8 +542,8 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
             return true
         }
 
-        // Always feed multi-touch pinch detector when 2+ pointers are down (except during Knife Cut)
-        if (!knifeDragging && (event.pointerCount >= 2 || isTwoFingerGesture)) {
+        // Always feed multi-touch pinch detector when 2+ pointers are down (except during Knife Cut or 3-finger gestures)
+        if (!knifeDragging && !threeFingerTapCandidate && twoFingerMaxPointers < 3 && (event.pointerCount >= 2 || isTwoFingerGesture)) {
             scaleGestureDetector.onTouchEvent(event)
         }
 
@@ -504,6 +553,7 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
                 firstFingerDownMs = now
                 twoFingerMaxPointers = 1
                 twoFingerTapCandidate = false
+                threeFingerTapCandidate = false
                 twoFingerMovedTooMuch = false
                 twoFingerStartX0 = event.x
                 twoFingerStartY0 = event.y
@@ -574,13 +624,25 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
                 twoFingerMaxPointers = maxOf(twoFingerMaxPointers, event.pointerCount)
                 if (event.pointerCount == 2 && (now - firstFingerDownMs) <= TWO_FINGER_PAIR_WINDOW_MS && !twoFingerMovedTooMuch) {
                     twoFingerTapCandidate = true
+                    threeFingerTapCandidate = false
                     twoFingerDownMs = now
                     twoFingerStartX0 = event.getX(0)
                     twoFingerStartY0 = event.getY(0)
                     twoFingerStartX1 = event.getX(1)
                     twoFingerStartY1 = event.getY(1)
+                } else if (event.pointerCount == 3 && (now - firstFingerDownMs) <= 240L && !twoFingerMovedTooMuch) {
+                    twoFingerTapCandidate = false
+                    threeFingerTapCandidate = true
+                    threeFingerDownMs = now
+                    twoFingerStartX0 = event.getX(0)
+                    twoFingerStartY0 = event.getY(0)
+                    twoFingerStartX1 = event.getX(1)
+                    twoFingerStartY1 = event.getY(1)
+                    threeFingerStartX2 = event.getX(2)
+                    threeFingerStartY2 = event.getY(2)
                 } else {
                     twoFingerTapCandidate = false
+                    threeFingerTapCandidate = false
                 }
                 lastFocusX = computeFocusX(event)
                 lastFocusY = computeFocusY(event)
@@ -591,6 +653,35 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
                     isTwoFingerGesture = true
                     val fx = computeFocusX(event)
                     val fy = computeFocusY(event)
+                    if (twoFingerMaxPointers >= 3) {
+                        if (threeFingerTapCandidate && event.pointerCount >= 3) {
+                            val moved0 = kotlin.math.hypot(
+                                (event.getX(0) - twoFingerStartX0).toDouble(),
+                                (event.getY(0) - twoFingerStartY0).toDouble()
+                            )
+                            val moved1 = kotlin.math.hypot(
+                                (event.getX(1) - twoFingerStartX1).toDouble(),
+                                (event.getY(1) - twoFingerStartY1).toDouble()
+                            )
+                            val moved2 = kotlin.math.hypot(
+                                (event.getX(2) - threeFingerStartX2).toDouble(),
+                                (event.getY(2) - threeFingerStartY2).toDouble()
+                            )
+                            if (moved0 > twoFingerTapSlopPx ||
+                                moved1 > twoFingerTapSlopPx ||
+                                moved2 > twoFingerTapSlopPx ||
+                                (now - threeFingerDownMs) > 320L
+                            ) {
+                                threeFingerTapCandidate = false
+                                twoFingerMovedTooMuch = true
+                            }
+                        } else if (threeFingerTapCandidate && (now - threeFingerDownMs) > 320L) {
+                            threeFingerTapCandidate = false
+                        }
+                        lastFocusX = fx
+                        lastFocusY = fy
+                        return true
+                    }
                     if (twoFingerTapCandidate) {
                         val moved0 = kotlin.math.hypot(
                             (event.getX(0) - twoFingerStartX0).toDouble(),
@@ -700,17 +791,38 @@ class ViewportGLSurfaceView @JvmOverloads constructor(
                         lastFocusX = lastTouchX
                         lastFocusY = lastTouchY
                     }
+                } else {
+                    var sumX = 0f
+                    var sumY = 0f
+                    var cnt = 0
+                    for (i in 0 until event.pointerCount) {
+                        if (i == event.actionIndex) continue
+                        sumX += event.getX(i)
+                        sumY += event.getY(i)
+                        cnt++
+                    }
+                    if (cnt > 0) {
+                        lastFocusX = sumX / cnt
+                        lastFocusY = sumY / cnt
+                    }
                 }
             }
 
             MotionEvent.ACTION_UP -> {
-                if (twoFingerTapCandidate &&
+                if (threeFingerTapCandidate &&
+                    twoFingerMaxPointers == 3 &&
+                    !twoFingerMovedTooMuch &&
+                    (now - threeFingerDownMs) <= 320L
+                ) {
+                    onThreeFingerRedo?.invoke()
+                } else if (twoFingerTapCandidate &&
                     twoFingerMaxPointers == 2 &&
                     !twoFingerMovedTooMuch &&
                     (now - twoFingerDownMs) <= TWO_FINGER_TAP_MAX_DURATION_MS
                 ) {
                     onTwoFingerUndo?.invoke()
                 }
+                threeFingerTapCandidate = false
                 resetTwoFingerTapState()
                 if (touchStylusActive) {
                     val x = event.x

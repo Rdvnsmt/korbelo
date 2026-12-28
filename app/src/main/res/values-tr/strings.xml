@@ -17,6 +17,14 @@
     <string name="sculpt_inflate">Şişir</string>
     <string name="sculpt_flatten">Düzleştir</string>
     <string name="sculpt_crease">Oluk</string>
+    <string name="sculpt_clay_strips">Kil Şerit</string>
+    <string name="sculpt_pinch">Sıkıştır</string>
+    <string name="sculpt_mask">Maske</string>
+    <string name="sculpt_clear_mask">Maske Sil</string>
+    <string name="sculpt_remesh">Remesh</string>
+    <string name="msg_remesh_done">Remesh tamamlandı</string>
+    <string name="msg_remesh_failed">Yeniden örülecek uzun kenar yok</string>
+    <string name="msg_mask_cleared">Sculpt maskesi temizlendi</string>
     <string name="sculpt_add">+ Ekle</string>
     <string name="sculpt_sub">− Oy</string>
     <string name="sculpt_sym_x">Simetri X</string>
@@ -30,10 +38,16 @@
     <string name="action_camera">Kamera</string>
     <string name="action_touch_edit">Parmak</string>
     <string name="action_xray">Şeffaf</string>
+    <string name="action_shading">Görünüm</string>
+    <string name="shading_clay">Kil (Clay)</string>
+    <string name="shading_matcap_silver">MatCap Gümüş</string>
+    <string name="shading_matcap_ceramic">MatCap Seramik</string>
+    <string name="shading_face_orientation">Yüzey Yönü (Mavi/Kırmızı)</string>
     <string name="action_wire_short">Tel</string>
     <string name="action_ortho">Orto</string>
     <string name="action_persp">Persp</string>
     <string name="action_project">Proje</string>
+    <string name="action_import">İçe Aktar</string>
     <string name="action_export">Dışa Aktar</string>
     <string name="action_settings">Ayarlar</string>
     <string name="action_panel">Panel</string>
@@ -53,6 +67,15 @@
     <string name="prim_cone">Koni</string>
     <string name="prim_plane">Düzlem</string>
     <string name="prim_torus">Halka</string>
+    <string name="add_ref_image">Referans Görsel…</string>
+    <string name="ref_img_title">Referans Görsel</string>
+    <string name="ref_img_pick">Görsel Seç</string>
+    <string name="ref_img_axis_front">Ön (XY)</string>
+    <string name="ref_img_axis_right">Sağ (YZ)</string>
+    <string name="ref_img_axis_top">Üst (XZ)</string>
+    <string name="ref_img_clear">Görseli Kaldır</string>
+    <string name="msg_ref_img_loaded">Referans görsel yüklendi</string>
+    <string name="msg_ref_img_failed">Görsel yüklenemedi</string>
 
     <!-- Kamera Ön Ayarları -->
     <string name="cam_persp">Perspektif</string>
@@ -68,6 +91,8 @@
     <string name="export_glb_atlas">GLB — PNG Texture (Önerilen)</string>
     <string name="export_glb_vertex">GLB — Vertex Color (COLOR_0)</string>
     <string name="export_obj">OBJ</string>
+    <string name="import_add_to_scene">Sahneye Ekle</string>
+    <string name="import_replace_scene">Mevcut Sahneyi Değiştir</string>
 
     <!-- Sol Araç Çubuğu -->
     <string name="tool_select">Seç</string>
@@ -94,6 +119,8 @@
     <string name="op_smooth">Yumuşat</string>
     <string name="op_decimate">Sade</string>
     <string name="op_triangulate">Üçgenle</string>
+    <string name="op_tris_to_quads">Dörtgenle</string>
+    <string name="msg_quads_failed">Birleştirilecek eşdüzlemli üçgen çifti yok</string>
     <string name="op_merge">Birleştir</string>
     <string name="op_fill">Doldur</string>
     <string name="op_delete">Sil</string>
@@ -113,6 +140,8 @@
     <string name="op_pie">Menü</string>
     <string name="sec_transform">Dönüşüm</string>
     <string name="sec_mesh_tools">Ağ</string>
+    <string name="sec_topology">Topoloji</string>
+    <string name="sec_deform">Şekillendir</string>
     <string name="sec_object_tools">Obje</string>
     <string name="sec_select_tools">Seçim</string>
     <string name="sec_modifiers">Yardımcı</string>
@@ -151,6 +180,12 @@
     <string name="param_levels">Seviye</string>
     <string name="param_crease">Keskinlik</string>
     <string name="setting_subsurf_apply">Alt Bölmeyi Uygula</string>
+    <string name="setting_array">Array (Dizi)</string>
+    <string name="param_count">Adet</string>
+    <string name="param_offset_x">Aralık X</string>
+    <string name="param_offset_y">Aralık Y</string>
+    <string name="param_offset_z">Aralık Z</string>
+    <string name="setting_array_apply">Diziyi Uygula</string>
     <string name="msg_crease_need_edge">Keskinlik için Kenar modunda kenar seçin</string>
     <string name="setting_wireframe">Tel Kafes</string>
     <string name="section_palette">Renk Paleti</string>
@@ -172,10 +207,16 @@
     <string name="ctx_title_object">Obje Menüsü</string>
     <string name="ctx_title_mesh">Ağ Menüsü</string>
     <string name="ctx_title_paint">Boya Menüsü</string>
+    <string name="ctx_title_sculpt">Sculpt Menüsü</string>
     <string name="ctx_mode_edit">Düzenleme Modu</string>
     <string name="ctx_mode_object">Obje Modu</string>
+    <string name="ctx_mode_sculpt">Sculpt Modu</string>
     <string name="ctx_cat_extrude">Uzat</string>
     <string name="ctx_cat_cut">Kes ve Böl</string>
+    <string name="ctx_cat_topology">Topoloji</string>
+    <string name="ctx_tris_to_quads">Dörtgenle (Quads)</string>
+    <string name="ctx_face_orientation">Yüzey Yönü</string>
+    <string name="ctx_sculpt_brushes">Fırçalar</string>
     <string name="ctx_cat_faces">Yüzey</string>
     <string name="ctx_cat_deform">Şekillendir</string>
     <string name="ctx_cat_merge">Birleştir</string>
@@ -194,6 +235,8 @@
     <string name="ctx_subdiv">Alt Böl</string>
     <string name="ctx_bridge">Kenar Köprüsü</string>
     <string name="ctx_fill">Doldur</string>
+    <string name="ctx_grid_fill">Izgara Doldur (Grid Fill)</string>
+    <string name="msg_grid_fill_failed">Çift kenarlı kapalı halka veya çokgen yüz seçin (4, 6, 8, 16…)</string>
     <string name="ctx_to_sphere">Küre Yap</string>
     <string name="ctx_smooth">Yumuşat</string>
     <string name="ctx_decimate">Sadeleştir</string>
@@ -280,6 +323,7 @@
     <string name="modal_confirm_short">✓ Onayla</string>
     <string name="msg_saved">Kaydedildi</string>
     <string name="msg_undo">Geri alındı</string>
+    <string name="msg_redo">İleri alındı</string>
     <string name="msg_fill_failed">En az 2 kenar veya 2+ nokta seçin</string>
     <string name="msg_dup_failed">Önce çoğaltılacak yüz veya kenar seçin</string>
     <string name="msg_connect_failed">Kesmek için aynı yüz veya komşu yüzlerde 2 nokta seçin</string>
@@ -301,6 +345,12 @@
     <string name="msg_save_failed">Kaydetme başarısız</string>
     <string name="msg_exported_glb">GLB dışa aktarıldı</string>
     <string name="msg_exported_obj">OBJ dışa aktarıldı</string>
+    <string name="msg_imported">Model içe aktarıldı</string>
+    <string name="msg_import_invalid">Desteklenmeyen veya bozuk dosya</string>
+    <string name="msg_import_empty">Dosyada geometri bulunamadı</string>
+    <string name="msg_import_too_large">Model çok büyük veya yüksek poligonlu</string>
+    <string name="msg_import_external_buf">Harici .bin içeren glTF desteklenmiyor (.glb kullanın)</string>
+    <string name="msg_import_read_failed">Seçilen dosya okunamadı</string>
     <string name="cd_toggle_visibility">Görünürlük</string>
     <string name="cd_delete_object">Obje sil</string>
     <string name="cd_color_swatch">Renk seç</string>
@@ -335,6 +385,8 @@
     <string name="settings_invert_y">Y Eksenini Ters Çevir</string>
     <string name="settings_show_grid">Izgara Göster</string>
     <string name="settings_show_stats">İstatistikleri Göster</string>
+    <string name="settings_show_perf_hud">FPS / Kare Süresi Göster</string>
+    <string name="perf_hud_format">%1$d FPS  •  %2$.1f ms</string>
     <string name="settings_auto_save">Otomatik Kayıt</string>
     <string name="settings_default_brush">Varsayılan Fırça Seçimi</string>
     <string name="settings_reset">Varsayılanlar</string>

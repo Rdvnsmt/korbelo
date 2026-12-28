@@ -14,7 +14,7 @@ namespace mb {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'M', 'Y', 'B', '1'};
-constexpr uint32_t kFormatVersion = 3u;
+constexpr uint32_t kFormatVersion = 4u;
 
 constexpr uint32_t kMaxObjects = 100000u;
 constexpr uint32_t kMaxNameLen = 4096u;
@@ -189,6 +189,11 @@ std::vector<uint8_t> ProjectIO::serialize(const Scene& scene, const CameraState&
         w.writeF32(std::clamp(obj.autoSmoothAngleDeg, 0.0f, 180.0f));
         w.writeU8(obj.solidifyEnabled ? 1u : 0u);
         w.writeF32(std::clamp(obj.solidifyThickness, 0.005f, 2.0f));
+        w.writeU8(obj.arrayEnabled ? 1u : 0u);
+        w.writeI32(std::clamp(obj.arrayCount, 1, 20));
+        w.writeF32(obj.arrayOffset.x);
+        w.writeF32(obj.arrayOffset.y);
+        w.writeF32(obj.arrayOffset.z);
     }
 
     return out;
@@ -207,7 +212,7 @@ bool ProjectIO::deserialize(const uint8_t* data, size_t size, Scene& outScene, C
     }
 
     uint32_t version = 0;
-    if (!r.readU32(version) || (version != 1u && version != kFormatVersion)) {
+    if (!r.readU32(version) || (version < 1u || version > kFormatVersion)) {
         return false;
     }
 
@@ -348,6 +353,18 @@ bool ProjectIO::deserialize(const uint8_t* data, size_t size, Scene& outScene, C
             obj.autoSmoothAngleDeg = std::clamp(autoSmooth, 0.0f, 180.0f);
             obj.solidifyEnabled = (solEn != 0u);
             obj.solidifyThickness = std::clamp(solThick, 0.005f, 2.0f);
+        }
+        if (version >= 4u) {
+            uint8_t arrEn = 0;
+            int32_t arrCnt = 3;
+            float ox = 1.5f, oy = 0.0f, oz = 0.0f;
+            if (!r.readU8(arrEn) || !r.readI32(arrCnt) ||
+                !r.readF32(ox) || !r.readF32(oy) || !r.readF32(oz)) {
+                return false;
+            }
+            obj.arrayEnabled = (arrEn != 0u);
+            obj.arrayCount = std::clamp(static_cast<int>(arrCnt), 1, 20);
+            obj.arrayOffset = {ox, oy, oz};
         }
 
         obj.mesh.dirtyVersion = 1u;

@@ -17,6 +17,14 @@
     <string name="sculpt_inflate">Inflate</string>
     <string name="sculpt_flatten">Flatten</string>
     <string name="sculpt_crease">Crease</string>
+    <string name="sculpt_clay_strips">Clay</string>
+    <string name="sculpt_pinch">Pinch</string>
+    <string name="sculpt_mask">Mask</string>
+    <string name="sculpt_clear_mask">Clear Mask</string>
+    <string name="sculpt_remesh">Remesh</string>
+    <string name="msg_remesh_done">Remesh complete</string>
+    <string name="msg_remesh_failed">No edges needed remeshing</string>
+    <string name="msg_mask_cleared">Sculpt mask cleared</string>
     <string name="sculpt_add">+ Add</string>
     <string name="sculpt_sub">− Sub</string>
     <string name="sculpt_sym_x">Sym X</string>
@@ -30,10 +38,16 @@
     <string name="action_camera">Camera</string>
     <string name="action_touch_edit">Touch</string>
     <string name="action_xray">X-Ray</string>
+    <string name="action_shading">Shading</string>
+    <string name="shading_clay">Clay</string>
+    <string name="shading_matcap_silver">MatCap Silver</string>
+    <string name="shading_matcap_ceramic">MatCap Ceramic</string>
+    <string name="shading_face_orientation">Face Orientation</string>
     <string name="action_wire_short">Wire</string>
     <string name="action_ortho">Ortho</string>
     <string name="action_persp">Persp</string>
     <string name="action_project">Project</string>
+    <string name="action_import">Import</string>
     <string name="action_export">Export</string>
     <string name="action_settings">Settings</string>
     <string name="action_panel">Panel</string>
@@ -53,6 +67,15 @@
     <string name="prim_cone">Cone</string>
     <string name="prim_plane">Plane</string>
     <string name="prim_torus">Torus</string>
+    <string name="add_ref_image">Reference Image…</string>
+    <string name="ref_img_title">Reference Image</string>
+    <string name="ref_img_pick">Pick Image</string>
+    <string name="ref_img_axis_front">Front (XY)</string>
+    <string name="ref_img_axis_right">Right (YZ)</string>
+    <string name="ref_img_axis_top">Top (XZ)</string>
+    <string name="ref_img_clear">Clear Image</string>
+    <string name="msg_ref_img_loaded">Reference image loaded</string>
+    <string name="msg_ref_img_failed">Could not load image</string>
 
     <!-- Camera Presets -->
     <string name="cam_persp">Perspective</string>
@@ -68,6 +91,8 @@
     <string name="export_glb_atlas">GLB — PNG Texture (Recommended)</string>
     <string name="export_glb_vertex">GLB — Vertex Color (COLOR_0)</string>
     <string name="export_obj">OBJ</string>
+    <string name="import_add_to_scene">Add to Scene</string>
+    <string name="import_replace_scene">Replace Current Scene</string>
 
     <!-- Left Tool Shelf -->
     <string name="tool_select">Select</string>
@@ -94,6 +119,8 @@
     <string name="op_smooth">Smooth</string>
     <string name="op_decimate">Decim</string>
     <string name="op_triangulate">Tri</string>
+    <string name="op_tris_to_quads">Quads</string>
+    <string name="msg_quads_failed">No coplanar triangle pairs to merge</string>
     <string name="op_merge">Merge</string>
     <string name="op_fill">Fill</string>
     <string name="op_delete">Delete</string>
@@ -113,6 +140,8 @@
     <string name="op_pie">Menu</string>
     <string name="sec_transform">Transform</string>
     <string name="sec_mesh_tools">Mesh</string>
+    <string name="sec_topology">Topology</string>
+    <string name="sec_deform">Deform</string>
     <string name="sec_object_tools">Object</string>
     <string name="sec_select_tools">Select</string>
     <string name="sec_modifiers">Modifiers</string>
@@ -151,6 +180,12 @@
     <string name="param_levels">Levels</string>
     <string name="param_crease">Crease</string>
     <string name="setting_subsurf_apply">Apply Subsurf</string>
+    <string name="setting_array">Array Modifier</string>
+    <string name="param_count">Count</string>
+    <string name="param_offset_x">Offset X</string>
+    <string name="param_offset_y">Offset Y</string>
+    <string name="param_offset_z">Offset Z</string>
+    <string name="setting_array_apply">Apply Array</string>
     <string name="msg_crease_need_edge">Select edges in Edge mode to set crease</string>
     <string name="setting_wireframe">Wireframe</string>
     <string name="section_palette">Color Palette</string>
@@ -172,10 +207,16 @@
     <string name="ctx_title_object">Object Menu</string>
     <string name="ctx_title_mesh">Mesh Menu</string>
     <string name="ctx_title_paint">Paint Menu</string>
+    <string name="ctx_title_sculpt">Sculpt Menu</string>
     <string name="ctx_mode_edit">Edit Mode</string>
     <string name="ctx_mode_object">Object Mode</string>
+    <string name="ctx_mode_sculpt">Sculpt Mode</string>
     <string name="ctx_cat_extrude">Extrude</string>
     <string name="ctx_cat_cut">Cut &amp; Subdivide</string>
+    <string name="ctx_cat_topology">Topology</string>
+    <string name="ctx_tris_to_quads">Tris to Quads</string>
+    <string name="ctx_face_orientation">Face Orientation</string>
+    <string name="ctx_sculpt_brushes">Brushes</string>
     <string name="ctx_cat_faces">Faces</string>
     <string name="ctx_cat_deform">Deform</string>
     <string name="ctx_cat_merge">Merge</string>
@@ -194,6 +235,8 @@
     <string name="ctx_subdiv">Subdivide</string>
     <string name="ctx_bridge">Bridge Edge Loops</string>
     <string name="ctx_fill">Fill</string>
+    <string name="ctx_grid_fill">Grid Fill</string>
+    <string name="msg_grid_fill_failed">Select an even closed edge loop or n-gon face (4, 6, 8, 16…)</string>
     <string name="ctx_to_sphere">To Sphere</string>
     <string name="ctx_smooth">Smooth Vertices</string>
     <string name="ctx_decimate">Decimate</string>
@@ -280,6 +323,7 @@
     <string name="modal_confirm_short">✓ Confirm</string>
     <string name="msg_saved">Saved</string>
     <string name="msg_undo">Undone</string>
+    <string name="msg_redo">Redone</string>
     <string name="msg_fill_failed">Select at least 2 edges or 2+ vertices</string>
     <string name="msg_dup_failed">Select faces or edges to duplicate first</string>
     <string name="msg_connect_failed">Select 2 vertices on a face or across faces to cut</string>
@@ -301,6 +345,12 @@
     <string name="msg_save_failed">Save failed</string>
     <string name="msg_exported_glb">GLB exported</string>
     <string name="msg_exported_obj">OBJ exported</string>
+    <string name="msg_imported">Model imported</string>
+    <string name="msg_import_invalid">Unsupported or corrupted file</string>
+    <string name="msg_import_empty">No geometry found in file</string>
+    <string name="msg_import_too_large">Model is too large or high-poly</string>
+    <string name="msg_import_external_buf">External .bin glTF files are not supported (use .glb)</string>
+    <string name="msg_import_read_failed">Failed to read selected file</string>
     <string name="cd_toggle_visibility">Visibility</string>
     <string name="cd_delete_object">Delete object</string>
     <string name="cd_color_swatch">Select color</string>
@@ -335,6 +385,8 @@
     <string name="settings_invert_y">Invert Orbit Y</string>
     <string name="settings_show_grid">Show Grid</string>
     <string name="settings_show_stats">Show Statistics</string>
+    <string name="settings_show_perf_hud">Show FPS / Frame Time</string>
+    <string name="perf_hud_format">%1$d FPS  •  %2$.1f ms</string>
     <string name="settings_auto_save">Auto Save</string>
     <string name="settings_default_brush">Default Brush Select</string>
     <string name="settings_reset">Defaults</string>

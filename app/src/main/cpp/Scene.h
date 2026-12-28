@@ -22,6 +22,13 @@ struct SceneObject {
     bool subsurfEnabled = false;
     int subsurfLevels = 1;
     bool subsurfSimple = false;
+    bool arrayEnabled = false;
+    int arrayCount = 3;
+    Vec3 arrayOffset{1.5f, 0.0f, 0.0f};
+    std::vector<uint8_t> baseColorTexRgba;
+    int baseColorTexW = 0;
+    int baseColorTexH = 0;
+    uint64_t baseColorTexVersion = 0;
     Transform transform;
     EditableMesh mesh;
 
@@ -48,6 +55,7 @@ public:
 
     // Object management
     int32_t addPrimitive(PrimitiveType type);
+    int32_t addImportedMesh(const std::string& name, EditableMesh mesh);
     SceneObject* getActiveObject();
     const SceneObject* getActiveObject() const;
     SceneObject* findObject(int32_t id);
@@ -74,6 +82,8 @@ public:
     bool isolateObject(int32_t id);
     bool setActiveSubsurf(bool enabled, int levels, bool simple);
     bool applyActiveSubsurf();
+    bool setActiveArray(bool enabled, int count, const Vec3& offset);
+    bool applyActiveArray();
     void clearAndReplace(std::vector<SceneObject> objects, int32_t activeId, int32_t nextId);
 
     // Stats & serialization

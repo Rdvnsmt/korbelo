@@ -1,5 +1,6 @@
 #include "Camera.h"
 #include "Exporter.h"
+#include "Importer.h"
 #include "VecMath.h"
 #include "Mesh.h"
 #include "ProjectIO.h"
@@ -1705,6 +1706,143 @@ static void testSculptBrushes() {
     pass("testSculptBrushes");
 }
 
+static void testImporter() {
+    // 1. OBJ: v, vn, vt, triangle, quad, n-gon, negative indices, vertex color, default gray, inverted vn winding fix
+    {
+        const std::string obj =
+            "# Korbelo importer test\n"
+            "o TestMesh\n"
+            "v 0 0 0 1 0 0\n"
+            "v 1 0 0 1 0 0\n"
+            "v 1 1 0 1 0 0\n"
+            "v 0 1 0\n"
+            "v 2 0 0\n"
+            "v 2 1 0\n"
+            "v 1.5 1.5 0\n"
+            "vt 0 0\n"
+            "vt 1 0\n"
+            "vt 1 1\n"
+            "vt 0 1\n"
+            "vn 0 0 -1\n"
+            "f 1/1/1 2/2/1 3/3/1 4/4/1\n" // quad with inverted vn -> winding reversed
+            "f -4 -3 -2 -1\n"              // negative index quad without vn
+            "f 2 5 6 7 3\n";               // 5-gon (n-gon), default gray fallback on missing vertex colors
+
+        ImportResult r = Importer::importFromMemory(
+            reinterpret_cast<const uint8_t*>(obj.data()), obj.size(), "sample.obj");
+        CHECK(r.error == ImportError::OK, "OBJ import should succeed");
+        CHECK(r.objects.size() == 1, "OBJ should produce 1 object");
+        const EditableMesh& m = r.objects[0].mesh;
+        CHECK(m.faces.size() == 3, "OBJ should have 3 faces (2 quads + 1 pentagon)");
+        CHECK(m.faces[0].indices.size() == 4, "First face must be a quad");
+        CHECK(m.faces[2].indices.size() == 5, "Third face must be an n-gon (5 verts)");
+        // Inverted vn (0,0,-1) on CCW XY quad should flip winding so face normal points toward -Z
+        Vec3 n0 = m.computeFaceNormal(0);
+        CHECK(n0.z < -0.5f, "Inverted vn should flip quad winding to match -Z normal");
+        // Vertex colors preserved on face 0 (average of 3 red + 0 default = red)
+        ColorRGBA c0 = ColorRGBA::fromU32(m.faces[0].colorRGBA);
+        CHECK(c0.r > 0.9f && c0.g < 0.1f, "Face 0 should preserve imported red vertex color");
+        // Face 2 has no vertex color -> default matte gray
+        CHECK(m.faces[2].colorRGBA == kDefaultClayColorRGBA, "Face without colors must use default gray");
+    }
+
+    // 2. GLB round-trip via Exporter (vertex color mode)
+    {
+        Scene s;
+        SceneObject* obj = s.getActiveObject();
+        CHECK(obj != nullptr, "Scene should have default cube");
+        obj->mesh.paintFace(0, 0xFF0000FF, false);
+        ExportOptions opts{};
+        opts.useTextureAtlas = false;
+        std::vector<uint8_t> glb = Exporter::exportGLB(s, opts);
+        CHECK(!glb.empty(), "GLB export should succeed for round-trip");
+
+        ImportResult r = Importer::importFromMemory(glb.data(), glb.size(), "roundtrip.glb");
+        CHECK(r.error == ImportError::OK, "GLB round-trip import should succeed");
+        CHECK(r.objects.size() == 1, "GLB round-trip should produce 1 object");
+        CHECK(!r.objects[0].mesh.faces.empty(), "GLB round-trip mesh must have faces");
+        bool foundRedFace = false;
+        for (const Face& f : r.objects[0].mesh.faces) {
+            ColorRGBA c = ColorRGBA::fromU32(f.colorRGBA);
+            if (c.r > 0.7f && c.g < 0.3f && c.b < 0.3f) {
+                foundRedFace = true;
+                break;
+            }
+        }
+        CHECK(foundRedFace, "GLB round-trip should preserve COLOR_0 red face");
+    }
+
+    // 3. External .bin glTF returns EXTERNAL_BUFFER_UNSUPPORTED
+    {
+        const std::string extGltf =
+            R"({"asset":{"version":"2.0"},"buffers":[{"uri":"mesh.bin","byteLength":36}]})";
+        ImportResult r = Importer::importFromMemory(
+            reinterpret_cast<const uint8_t*>(extGltf.data()), extGltf.size(), "ext.gltf");
+        CHECK(r.error == ImportError::EXTERNAL_BUFFER_UNSUPPORTED,
+              "External .bin glTF must return EXTERNAL_BUFFER_UNSUPPORTED");
+    }
+
+    // 4. Embedded base64 glTF import (1 triangle)
+    {
+        // 3 float32 positions: (0,0,0), (1,0,0), (0,1,0) => 36 bytes
+        const std::string b64 = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA";
+        const std::string gltf =
+            R"({"asset":{"version":"2.0"},)"
+            R"("buffers":[{"uri":"data:application/octet-stream;base64,)" + b64 + R"(","byteLength":36}],)"
+            R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],)"
+            R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],)"
+            R"("meshes":[{"name":"Tri","primitives":[{"attributes":{"POSITION":0}}]}]})";
+        ImportResult r = Importer::importFromMemory(
+            reinterpret_cast<const uint8_t*>(gltf.data()), gltf.size(), "tri.gltf");
+        CHECK(r.error == ImportError::OK, "Embedded base64 glTF import should succeed");
+        CHECK(r.objects.size() == 1 && r.objects[0].mesh.faces.size() == 1,
+              "Embedded glTF should contain 1 triangle");
+    }
+
+    // 5. Corrupted / empty input returns INVALID_OR_UNSUPPORTED
+    {
+        ImportResult rEmpty = Importer::importFromMemory(nullptr, 0, "empty.glb");
+        CHECK(rEmpty.error == ImportError::INVALID_OR_UNSUPPORTED, "Empty buffer must fail safely");
+
+        const uint8_t badGlb[20] = {'g', 'l', 'T', 'F', 1, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        ImportResult rBad = Importer::importFromMemory(badGlb, sizeof(badGlb), "bad.glb");
+        CHECK(rBad.error == ImportError::INVALID_OR_UNSUPPORTED, "GLB v1/corrupted must fail safely");
+    }
+
+    // 6. Normalization: tiny (0.001) and huge (1000.0) models scaled to ~2.0, centered XZ=0, minY=0
+    {
+        const std::string tinyObj =
+            "v 10 5 20\n"
+            "v 10.001 5 20\n"
+            "v 10 5.001 20\n"
+            "f 1 2 3\n";
+        ImportResult rTiny = Importer::importFromMemory(
+            reinterpret_cast<const uint8_t*>(tinyObj.data()), tinyObj.size(), "tiny.obj");
+        CHECK(rTiny.error == ImportError::OK, "Tiny OBJ import should succeed");
+        AABB bTiny = rTiny.objects[0].mesh.computeAABB();
+        Vec3 szTiny = bTiny.size();
+        float maxExtTiny = std::max({szTiny.x, szTiny.y, szTiny.z});
+        CHECK(std::fabs(maxExtTiny - 2.0f) < 1e-2f, "Tiny model must scale up to ~2.0 extent");
+        CHECK(std::fabs(bTiny.min.y) < 1e-3f, "Normalized model bottom Y must rest at 0");
+
+        const std::string hugeObj =
+            "v -500 100 -500\n"
+            "v 500 100 -500\n"
+            "v 0 1100 500\n"
+            "f 1 2 3\n";
+        ImportResult rHuge = Importer::importFromMemory(
+            reinterpret_cast<const uint8_t*>(hugeObj.data()), hugeObj.size(), "huge.obj");
+        CHECK(rHuge.error == ImportError::OK, "Huge OBJ import should succeed");
+        AABB bHuge = rHuge.objects[0].mesh.computeAABB();
+        Vec3 szHuge = bHuge.size();
+        float maxExtHuge = std::max({szHuge.x, szHuge.y, szHuge.z});
+        CHECK(std::fabs(maxExtHuge - 2.0f) < 1e-2f, "Huge model must scale down to ~2.0 extent");
+        CHECK(std::fabs(bHuge.min.y) < 1e-3f, "Normalized huge model bottom Y must rest at 0");
+    }
+
+    pass("testImporter");
+}
+
 int main() {
     testMath();
     testPrimitives();
@@ -1736,6 +1874,7 @@ int main() {
     testParametricPrimitiveSegments();
     testBlenderWorkflowFeatures();
     testSculptBrushes();
+    testImporter();
 
     std::cout << "\nSummary: " << gPassed << " passed, " << gFailed << " failed\n";
     return (gFailed == 0) ? 0 : 1;

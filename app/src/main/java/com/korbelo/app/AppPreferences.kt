@@ -40,6 +40,7 @@ class AppPreferences(context: Context) {
         private const val KEY_INVERT_Y = "invert_orbit_y"
         private const val KEY_SHOW_GRID = "show_grid"
         private const val KEY_SHOW_STATS = "show_stats"
+        private const val KEY_SHOW_PERF_HUD = "show_perf_hud"
         private const val KEY_AUTO_SAVE = "auto_save"
         private const val KEY_DEFAULT_BRUSH = "default_brush_select"
     }
@@ -107,6 +108,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_STATS, true)
         set(value) { prefs.edit().putBoolean(KEY_SHOW_STATS, value).apply() }
 
+    var showPerfHud: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_PERF_HUD, false)
+        set(value) { prefs.edit().putBoolean(KEY_SHOW_PERF_HUD, value).apply() }
+
     var autoSave: Boolean
         get() = prefs.getBoolean(KEY_AUTO_SAVE, true)
         set(value) { prefs.edit().putBoolean(KEY_AUTO_SAVE, value).apply() }
@@ -127,6 +132,7 @@ class AppPreferences(context: Context) {
             .putBoolean(KEY_INVERT_Y, false)
             .putBoolean(KEY_SHOW_GRID, true)
             .putBoolean(KEY_SHOW_STATS, true)
+            .putBoolean(KEY_SHOW_PERF_HUD, false)
             .putBoolean(KEY_AUTO_SAVE, true)
             .putBoolean(KEY_DEFAULT_BRUSH, false)
             .apply()

@@ -7,6 +7,7 @@
 #include <GLES3/gl3.h>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace mb {
 
@@ -31,6 +32,17 @@ struct SculptCursorState {
     Vec3 symNormal{0.0f, 1.0f, 0.0f};
 };
 
+struct RefImageState {
+    bool enabled = false;
+    int axis = 0; // 0 = Front (XY), 1 = Right (YZ), 2 = Top (XZ)
+    float opacity = 0.45f;
+    float scale = 3.0f;
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> rgba;
+    uint64_t version = 0;
+};
+
 class Renderer {
 public:
     Renderer() = default;
@@ -50,7 +62,9 @@ public:
         bool xrayMode,
         const GizmoRenderState& gizmo,
         bool showGrid = true,
-        const SculptCursorState& sculptCursor = SculptCursorState{}
+        const SculptCursorState& sculptCursor = SculptCursorState{},
+        ShadingMode shadingMode = ShadingMode::CLAY,
+        const RefImageState& refImage = RefImageState{}
     );
 
     int getWidth() const { return width_; }
@@ -67,6 +81,9 @@ private:
         bool subsurfEnabled = false;
         int subsurfLevels = 0;
         bool subsurfSimple = false;
+        bool arrayEnabled = false;
+        int arrayCount = 1;
+        Vec3 arrayOffset{1.5f, 0.0f, 0.0f};
         bool darkTheme = true;
         bool isSelected = false;
         SelectionMode selectionMode = SelectionMode::OBJECT;
@@ -74,14 +91,20 @@ private:
         GLuint triVao = 0;
         GLuint triVbo = 0;
         GLsizei triCount = 0;
+        size_t triCapacityBytes = 0;
 
         GLuint lineVao = 0;
         GLuint lineVbo = 0;
         GLsizei lineCount = 0;
+        size_t lineCapacityBytes = 0;
 
         GLuint ptVao = 0;
         GLuint ptVbo = 0;
         GLsizei ptCount = 0;
+        size_t ptCapacityBytes = 0;
+
+        GLuint baseTex = 0;
+        uint64_t uploadedTexVersion = 0;
 
         bool initialized = false;
     };
@@ -100,6 +123,7 @@ private:
 
     void drawBackground();
     void drawGrid(const Mat4& vp);
+    void drawReferenceImage(const Mat4& vp, const RefImageState& refImage);
     void drawGizmo(const Mat4& vp, const GizmoRenderState& gizmo);
     void drawSculptCursor(const Mat4& vp, const SculptCursorState& cursor);
 
@@ -115,17 +139,25 @@ private:
     GLuint meshProgram_ = 0;
     GLuint lineProgram_ = 0;
     GLuint pointProgram_ = 0;
+    GLuint refImgProgram_ = 0;
 
     // Uniform locations
     GLint meshLocMVP_ = -1;
     GLint meshLocModel_ = -1;
     GLint meshLocNormalMat_ = -1;
+    GLint meshLocView_ = -1;
     GLint meshLocCameraPos_ = -1;
     GLint meshLocAlpha_ = -1;
     GLint meshLocDarkTheme_ = -1;
+    GLint meshLocShadingMode_ = -1;
+    GLint meshLocHasBaseTex_ = -1;
+    GLint meshLocBaseTex_ = -1;
     GLint lineLocMVP_ = -1;
     GLint pointLocMVP_ = -1;
     GLint bgLocColor_ = -1;
+    GLint refImgLocMVP_ = -1;
+    GLint refImgLocOpacity_ = -1;
+    GLint refImgLocTex_ = -1;
 
     float bgR_ = 0.0863f;
     float bgG_ = 0.0941f;
@@ -146,6 +178,11 @@ private:
     GLuint gizmoTriVbo_ = 0;
     GLuint gizmoPtVao_ = 0;
     GLuint gizmoPtVbo_ = 0;
+
+    GLuint refImgVao_ = 0;
+    GLuint refImgVbo_ = 0;
+    GLuint refImgTex_ = 0;
+    uint64_t refImgUploadedVersion_ = 0;
 
     // Per-object cache keyed by SceneObject::id
     std::unordered_map<int32_t, CachedObjectBuffers> meshCache_;

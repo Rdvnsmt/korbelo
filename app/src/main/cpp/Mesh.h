@@ -15,10 +15,13 @@ class EditableMesh {
 public:
     std::vector<Vec3> vertices;
     std::vector<bool> selectedVertices;
+    std::vector<float> sculptMask;
     std::set<EdgeKey> selectedEdges;
     std::map<EdgeKey, float> edgeCreases;
     std::vector<Face> faces;
     uint64_t dirtyVersion = 1;
+    mutable AABB cachedAABB_;
+    mutable uint64_t cachedAABBVersion_ = 0;
 
     void markDirty();
 
@@ -61,6 +64,7 @@ public:
     bool insetSelectedFaces(float amount = 0.25f, bool individual = false, float depth = 0.0f);
     bool bevelSelected(float width = 0.12f, SelectionMode mode = SelectionMode::FACE, int segments = 1, bool clampOverlap = true, float profile = 0.5f);
     bool fillSelected(SelectionMode mode);
+    bool gridFillSelected(SelectionMode mode);
     bool duplicateSelected(SelectionMode mode, const Vec3& offset = {0.0f, 0.0f, 0.0f});
     bool subdivideSelectedFaces(int cuts = 1, float smoothness = 0.0f);
     bool toSphereSelected(float factor = 1.0f, SelectionMode mode = SelectionMode::OBJECT);
@@ -75,6 +79,7 @@ public:
     bool decimate(float ratio = 0.5f);
     bool bridgeEdgeLoops(SelectionMode mode, int cuts = 0, int twist = 0, bool cubic = false, float strength = 1.0f);
     bool triangulateSelected(SelectionMode mode);
+    bool trisToQuads(float maxAngleDeg = 30.0f, SelectionMode mode = SelectionMode::OBJECT);
     bool flipNormals(SelectionMode mode);
     bool connectSelectedVertices(SelectionMode mode);
     bool dissolveSelected(SelectionMode mode);
@@ -100,10 +105,13 @@ public:
         float strength,
         bool invert
     );
+    void clearSculptMask();
+    bool remeshUniform(float targetEdgeLen);
     bool setSelectedEdgeCrease(float crease, SelectionMode mode);
     float getAverageSelectedEdgeCrease(SelectionMode mode) const;
     EditableMesh buildSubdividedCopy(int levels, bool simpleMode = false) const;
     EditableMesh buildSolidifiedCopy(float thickness, float offset = -1.0f) const;
+    EditableMesh buildArrayCopy(int count, const Vec3& offset) const;
     EditableMesh buildMirroredCopy(bool mirrorX) const;
     void buildRenderData(
         bool mirrorX,
@@ -117,7 +125,10 @@ public:
         bool darkTheme = true,
         bool solidifyEnabled = false,
         float solidifyThickness = 0.08f,
-        float autoSmoothAngleDeg = 180.0f
+        float autoSmoothAngleDeg = 180.0f,
+        bool arrayEnabled = false,
+        int arrayCount = 1,
+        const Vec3& arrayOffset = {1.5f, 0.0f, 0.0f}
     ) const;
 };
 
