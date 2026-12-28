@@ -93,3 +93,9 @@ The core mesh, scene, camera, exporter, and project I/O modules can be compiled 
 cmake -S app/src/main/cpp -B build-host-tests -DKORBELO_HOST_TESTS=ON
 cmake --build build-host-tests
 ```
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for details.
