@@ -1,6 +1,6 @@
 # Korbelo
 
-A mobile 3D modeling, sculpting, and painting studio for Android, built with a custom **C++20 + OpenGL ES 3.0** native engine and a **Kotlin** studio interface (`v0.2.0`).
+A mobile 3D modeling, sculpting, and painting studio for Android, built with a custom **C++20 + OpenGL ES 3.0** native engine and a **Kotlin** studio interface (`v0.2.1`).
 
 ---
 
