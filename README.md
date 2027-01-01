@@ -4,6 +4,8 @@ A mobile 3D modeling, sculpting, and painting studio for Android, built with a c
 
 > **Download APK:** Get the latest pre-release build from [GitHub Releases](https://github.com/Rdvnsmt/korbelo/releases) *(early alpha — bug reports and feedback welcome!)*.
 
+![Korbelo Screenshot](docs/screenshot.png)
+
 ---
 
 ## Features
