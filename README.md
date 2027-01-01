@@ -122,4 +122,4 @@ cmake --build build-host-tests
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **PolyForm Noncommercial License 1.0.0** — free for personal, educational, and non-commercial use; commercial use or redistribution for profit is prohibited without permission. See the [LICENSE](LICENSE) file for details.
