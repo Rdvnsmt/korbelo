@@ -137,7 +137,9 @@ public:
 
     std::string getStateJson() const;
     std::string exportOBJ() const;
+    std::string exportOBJ(const ExportOptions& opts) const;
     std::vector<uint8_t> exportGLB(bool useTextureAtlas = true) const;
+    std::vector<uint8_t> exportGLB(const ExportOptions& opts) const;
     std::vector<uint8_t> saveProject() const;
     bool loadProject(const uint8_t* data, size_t size);
     int32_t importModel(

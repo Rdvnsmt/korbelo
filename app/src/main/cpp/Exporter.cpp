@@ -37,6 +37,14 @@ inline Vec3 sanitizePos(const Vec3& p) {
     return {sanitizeFloat(p.x, 0.0f), sanitizeFloat(p.y, 0.0f), sanitizeFloat(p.z, 0.0f)};
 }
 
+bool shouldIncludeObject(const SceneObject& obj, const ExportOptions& opts) {
+    if (!opts.selectedObjectIds.empty()) {
+        return std::find(opts.selectedObjectIds.begin(), opts.selectedObjectIds.end(), obj.id)
+               != opts.selectedObjectIds.end();
+    }
+    return !opts.onlyVisible || obj.visible;
+}
+
 std::string sanitizeObjName(const std::string& name, int32_t id) {
     std::string out;
     out.reserve(name.size());
@@ -239,7 +247,7 @@ std::string Exporter::exportOBJ(const Scene& scene, const ExportOptions& opts) {
     size_t globalVertexOffset = 1; // OBJ is 1-based
 
     for (const SceneObject& obj : scene.getObjects()) {
-        if (opts.onlyVisible && !obj.visible) {
+        if (!shouldIncludeObject(obj, opts)) {
             continue;
         }
 
@@ -339,7 +347,7 @@ std::vector<uint8_t> Exporter::exportGLB(const Scene& scene, const ExportOptions
     std::unordered_map<uint32_t, uint32_t> colorToIndex;
 
     for (const SceneObject& obj : scene.getObjects()) {
-        if (opts.onlyVisible && !obj.visible) {
+        if (!shouldIncludeObject(obj, opts)) {
             continue;
         }
         EditableMesh workingMesh = obj.buildEvaluatedMesh(opts.applyMirror, true);

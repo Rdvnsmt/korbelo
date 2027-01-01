@@ -309,6 +309,48 @@ static void testExporters() {
     CHECK(binType == 0x004E4942u, "GLB chunk 1 must be BIN");
     CHECK((binLen % 4u) == 0u, "GLB BIN chunk must be 4-byte aligned");
     CHECK(binHeader + 8u + binLen == glb.size(), "GLB BIN chunk size mismatch");
+
+    // Filtered export (per-object selection & hidden override)
+    const int32_t cubeId = scene.getObjects()[0].id;
+    const std::string cubeName = scene.getObjects()[0].name;
+    const int32_t coneId = scene.getObjects()[1].id;
+    const std::string coneName = scene.getObjects()[1].name;
+    scene.setObjectVisible(coneId, false);
+
+    // Empty selectedObjectIds preserves onlyVisible = true
+    std::string objVis = Exporter::exportOBJ(scene);
+    CHECK(objVis.find("o " + cubeName) != std::string::npos, "OBJ visible export missing cube");
+    CHECK(objVis.find("o " + coneName) == std::string::npos, "OBJ visible export must skip hidden cone");
+
+    // Explicit filter exports only cube
+    ExportOptions cubeOnlyOpts{};
+    cubeOnlyOpts.selectedObjectIds = {cubeId};
+    std::string objCube = Exporter::exportOBJ(scene, cubeOnlyOpts);
+    CHECK(objCube.find("o " + cubeName) != std::string::npos, "OBJ filtered missing cube");
+    CHECK(objCube.find("o " + coneName) == std::string::npos, "OBJ filtered must exclude cone");
+
+    std::vector<uint8_t> glbCube = Exporter::exportGLB(scene, cubeOnlyOpts);
+    CHECK(glbCube.size() >= 28, "GLB filtered too small");
+    uint32_t glbCubeJsonLen = readU32LE(glbCube.data() + 12);
+    std::string glbCubeJson(reinterpret_cast<const char*>(glbCube.data() + 20), glbCubeJsonLen);
+    CHECK(glbCubeJson.find("\"" + cubeName + "\"") != std::string::npos, "GLB filtered missing cube");
+    CHECK(glbCubeJson.find("\"" + coneName + "\"") == std::string::npos, "GLB filtered must exclude cone");
+
+    // Explicit filter includes hidden object even when onlyVisible = true
+    ExportOptions hiddenOnlyOpts{};
+    hiddenOnlyOpts.onlyVisible = true;
+    hiddenOnlyOpts.selectedObjectIds = {coneId};
+    std::string objHidden = Exporter::exportOBJ(scene, hiddenOnlyOpts);
+    CHECK(objHidden.find("o " + coneName) != std::string::npos, "OBJ explicit hidden export missing cone");
+    CHECK(objHidden.find("o " + cubeName) == std::string::npos, "OBJ explicit hidden export must exclude cube");
+
+    std::vector<uint8_t> glbHidden = Exporter::exportGLB(scene, hiddenOnlyOpts);
+    CHECK(glbHidden.size() >= 28, "GLB explicit hidden too small");
+    uint32_t glbHiddenJsonLen = readU32LE(glbHidden.data() + 12);
+    std::string glbHiddenJson(reinterpret_cast<const char*>(glbHidden.data() + 20), glbHiddenJsonLen);
+    CHECK(glbHiddenJson.find("\"" + coneName + "\"") != std::string::npos, "GLB explicit hidden missing cone");
+    CHECK(glbHiddenJson.find("\"" + cubeName + "\"") == std::string::npos, "GLB explicit hidden must exclude cube");
+
     pass("testExporters");
 }
 

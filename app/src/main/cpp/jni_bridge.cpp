@@ -1,6 +1,8 @@
 #include "Engine.h"
 
 #include <jni.h>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -25,6 +27,16 @@ jbyteArray toJByteArray(JNIEnv* env, const std::vector<uint8_t>& bytes) {
         env->SetByteArrayRegion(arr, 0, len, reinterpret_cast<const jbyte*>(bytes.data()));
     }
     return arr;
+}
+
+std::vector<int32_t> toIntVector(JNIEnv* env, jintArray arr) {
+    std::vector<int32_t> out;
+    if (!arr) return out;
+    const jsize len = env->GetArrayLength(arr);
+    if (len <= 0) return out;
+    out.resize(static_cast<size_t>(len));
+    env->GetIntArrayRegion(arr, 0, len, reinterpret_cast<jint*>(out.data()));
+    return out;
 }
 
 } // namespace
@@ -652,6 +664,39 @@ Java_com_korbelo_app_EngineBridge_nativeExportGLB(JNIEnv* env, jclass /*clazz*/,
     auto* eng = getEngine();
     if (!eng) return env->NewByteArray(0);
     const auto bytes = eng->exportGLB(useTextureAtlas == JNI_TRUE);
+    return toJByteArray(env, bytes);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_korbelo_app_EngineBridge_nativeExportOBJFiltered(
+    JNIEnv* env, jclass /*clazz*/, jintArray objectIds, jfloat scale, jboolean applyMirror
+) {
+    auto* eng = getEngine();
+    if (!eng) return env->NewStringUTF("");
+    mb::ExportOptions opts{};
+    opts.selectedObjectIds = toIntVector(env, objectIds);
+    opts.onlyVisible = opts.selectedObjectIds.empty();
+    const float safeScale = std::isfinite(static_cast<float>(scale)) ? static_cast<float>(scale) : 1.0f;
+    opts.scale = std::clamp(safeScale, 0.001f, 1000.0f);
+    opts.applyMirror = (applyMirror == JNI_TRUE);
+    const std::string obj = eng->exportOBJ(opts);
+    return env->NewStringUTF(obj.c_str());
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_korbelo_app_EngineBridge_nativeExportGLBFiltered(
+    JNIEnv* env, jclass /*clazz*/, jboolean useTextureAtlas, jintArray objectIds, jfloat scale, jboolean applyMirror
+) {
+    auto* eng = getEngine();
+    if (!eng) return env->NewByteArray(0);
+    mb::ExportOptions opts{};
+    opts.useTextureAtlas = (useTextureAtlas == JNI_TRUE);
+    opts.selectedObjectIds = toIntVector(env, objectIds);
+    opts.onlyVisible = opts.selectedObjectIds.empty();
+    const float safeScale = std::isfinite(static_cast<float>(scale)) ? static_cast<float>(scale) : 1.0f;
+    opts.scale = std::clamp(safeScale, 0.001f, 1000.0f);
+    opts.applyMirror = (applyMirror == JNI_TRUE);
+    const auto bytes = eng->exportGLB(opts);
     return toJByteArray(env, bytes);
 }
 

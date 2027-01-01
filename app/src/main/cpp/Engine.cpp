@@ -3442,10 +3442,20 @@ std::string Engine::exportOBJ() const {
     return Exporter::exportOBJ(scene_, opts);
 }
 
+std::string Engine::exportOBJ(const ExportOptions& opts) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return Exporter::exportOBJ(scene_, opts);
+}
+
 std::vector<uint8_t> Engine::exportGLB(bool useTextureAtlas) const {
     std::lock_guard<std::mutex> lock(mutex_);
     ExportOptions opts{};
     opts.useTextureAtlas = useTextureAtlas;
+    return Exporter::exportGLB(scene_, opts);
+}
+
+std::vector<uint8_t> Engine::exportGLB(const ExportOptions& opts) const {
+    std::lock_guard<std::mutex> lock(mutex_);
     return Exporter::exportGLB(scene_, opts);
 }
 

@@ -195,6 +195,7 @@ struct ExportOptions {
     bool triangulate = true;
     float scale = 1.0f;
     bool useTextureAtlas = true;
+    std::vector<int32_t> selectedObjectIds;
 };
 
 } // namespace mb

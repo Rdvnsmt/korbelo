@@ -51,6 +51,9 @@
     <string name="action_export">Export</string>
     <string name="action_settings">Settings</string>
     <string name="action_panel">Panel</string>
+    <string name="action_tools">Tools</string>
+    <string name="cd_focus_mode">Focus mode</string>
+    <string name="cd_exit_focus">Exit focus mode</string>
 
     <!-- Quick Camera Bar -->
     <string name="cam_quick_front">Front</string>
@@ -91,6 +94,18 @@
     <string name="export_glb_atlas">GLB — PNG Texture (Recommended)</string>
     <string name="export_glb_vertex">GLB — Vertex Color (COLOR_0)</string>
     <string name="export_obj">OBJ</string>
+    <string name="export_dialog_title">Export</string>
+    <string name="export_section_format">Format</string>
+    <string name="export_section_include">Objects</string>
+    <string name="export_section_options">Options</string>
+    <string name="export_scope_active">Active</string>
+    <string name="export_scope_visible">Visible</string>
+    <string name="export_scope_all">All</string>
+    <string name="export_badge_active">Active</string>
+    <string name="export_badge_hidden">Hidden</string>
+    <string name="export_objects_count">%1$d / %2$d selected</string>
+    <string name="export_scale">Scale</string>
+    <string name="export_apply_mirror">Apply Mirror</string>
     <string name="import_add_to_scene">Add to Scene</string>
     <string name="import_replace_scene">Replace Current Scene</string>
 
@@ -345,6 +360,7 @@
     <string name="msg_save_failed">Save failed</string>
     <string name="msg_exported_glb">GLB exported</string>
     <string name="msg_exported_obj">OBJ exported</string>
+    <string name="msg_export_no_objects">Select at least one object to export</string>
     <string name="msg_imported">Model imported</string>
     <string name="msg_import_invalid">Unsupported or corrupted file</string>
     <string name="msg_import_empty">No geometry found in file</string>

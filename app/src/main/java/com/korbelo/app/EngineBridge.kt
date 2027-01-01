@@ -219,7 +219,9 @@ object EngineBridge {
 
     external fun nativeGetStateJson(): String
     external fun nativeExportOBJ(): String
+    external fun nativeExportOBJFiltered(objectIds: IntArray?, scale: Float = 1f, applyMirror: Boolean = true): String
     external fun nativeExportGLB(useTextureAtlas: Boolean = true): ByteArray
+    external fun nativeExportGLBFiltered(useTextureAtlas: Boolean, objectIds: IntArray?, scale: Float = 1f, applyMirror: Boolean = true): ByteArray
     external fun nativeSaveProject(): ByteArray
     external fun nativeLoadProject(data: ByteArray): Boolean
     external fun nativeImportModel(

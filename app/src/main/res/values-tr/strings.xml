@@ -51,6 +51,9 @@
     <string name="action_export">Dışa Aktar</string>
     <string name="action_settings">Ayarlar</string>
     <string name="action_panel">Panel</string>
+    <string name="action_tools">Araçlar</string>
+    <string name="cd_focus_mode">Tam ekran</string>
+    <string name="cd_exit_focus">Tam ekrandan çık</string>
 
     <!-- Hızlı Kamera Ekseni Çubuğu -->
     <string name="cam_quick_front">Ön</string>
@@ -91,6 +94,18 @@
     <string name="export_glb_atlas">GLB — PNG Texture (Önerilen)</string>
     <string name="export_glb_vertex">GLB — Vertex Color (COLOR_0)</string>
     <string name="export_obj">OBJ</string>
+    <string name="export_dialog_title">Dışa Aktar</string>
+    <string name="export_section_format">Biçim</string>
+    <string name="export_section_include">Objeler</string>
+    <string name="export_section_options">Seçenekler</string>
+    <string name="export_scope_active">Aktif</string>
+    <string name="export_scope_visible">Görünür</string>
+    <string name="export_scope_all">Tümü</string>
+    <string name="export_badge_active">Aktif</string>
+    <string name="export_badge_hidden">Gizli</string>
+    <string name="export_objects_count">%1$d / %2$d seçili</string>
+    <string name="export_scale">Ölçek</string>
+    <string name="export_apply_mirror">Aynayı Uygula</string>
     <string name="import_add_to_scene">Sahneye Ekle</string>
     <string name="import_replace_scene">Mevcut Sahneyi Değiştir</string>
 
@@ -345,6 +360,7 @@
     <string name="msg_save_failed">Kaydetme başarısız</string>
     <string name="msg_exported_glb">GLB dışa aktarıldı</string>
     <string name="msg_exported_obj">OBJ dışa aktarıldı</string>
+    <string name="msg_export_no_objects">Dışa aktarmak için en az bir obje seçin</string>
     <string name="msg_imported">Model içe aktarıldı</string>
     <string name="msg_import_invalid">Desteklenmeyen veya bozuk dosya</string>
     <string name="msg_import_empty">Dosyada geometri bulunamadı</string>

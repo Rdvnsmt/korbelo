@@ -14,12 +14,14 @@ import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.ImageButton
@@ -37,6 +39,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -82,6 +85,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pieMenu: PieMenuOverlayView
     private lateinit var prefs: AppPreferences
     private lateinit var rightDrawer: View
+    private lateinit var leftToolbarScroll: View
+    private lateinit var btnToggleTools: Button
+    private lateinit var btnTogglePanel: Button
+    private lateinit var btnFocusMode: ImageButton
+    private lateinit var btnExitFocus: ImageButton
+    private lateinit var topHeaderBar: View
+    private val isPhone: Boolean get() = resources.configuration.smallestScreenWidthDp < 600
+    private var focusModeActive = false
+    private var savedLeftVisible = true
+    private var savedRightVisible = true
+    private var savedTransformVisible = false
+    private var savedCameraBarVisible = true
+    private var savedGizmoVisible = true
+    private var savedTransformToolsVisible = true
+    private var savedPerfHudVisible = false
     private lateinit var modalHudBar: View
     private lateinit var gizmoHudBar: View
     private lateinit var tvGizmoHud: TextView
@@ -249,8 +267,21 @@ class MainActivity : AppCompatActivity() {
     private var currentLastOpI2 = 0
     private var currentMode = EngineBridge.MODE_OBJECT
     private var currentTool = EngineBridge.TOOL_SELECT
+    private data class ExportSceneObject(
+        val id: Int,
+        val name: String,
+        val visible: Boolean,
+        val active: Boolean
+    )
+
     private var activeObjectId = -1
+    private var cachedSceneObjects: List<ExportSceneObject> = emptyList()
     private var pendingGlbUseAtlas = true
+    private var pendingExportObjectIds: IntArray? = null
+    private var pendingExportScale: Float = 1.0f
+    private var pendingExportApplyMirror: Boolean = true
+    private var lastExportFormat: Int = 0
+    private var lastExportScope: Int = 1
     private var pendingImportReplaceScene = false
     private var selectedColorIndex = 0
     private var selectedColorRgba = argbToRgbaInt(PALETTE_COLORS[0])
@@ -312,6 +343,9 @@ class MainActivity : AppCompatActivity() {
 
         applyPreferencesToEngine()
         applyCurrentTheme()
+        if (isPhone) {
+            applyPhoneResponsiveLayout()
+        }
         updateModeChipUI(currentMode)
         updateToolButtonUI(currentTool)
         updateOrthoButtonUI(false)
@@ -493,6 +527,12 @@ class MainActivity : AppCompatActivity() {
         contextMenu = findViewById(R.id.contextMenuOverlay)
         pieMenu = findViewById(R.id.pieMenuOverlay)
         rightDrawer = findViewById(R.id.rightDrawer)
+        leftToolbarScroll = findViewById(R.id.leftToolbarScroll)
+        btnToggleTools = findViewById(R.id.btnToggleTools)
+        btnTogglePanel = findViewById(R.id.btnTogglePanel)
+        btnFocusMode = findViewById(R.id.btnFocusMode)
+        btnExitFocus = findViewById(R.id.btnExitFocus)
+        topHeaderBar = findViewById(R.id.topHeaderBar)
         modalHudBar = findViewById(R.id.modalHudBar)
         gizmoHudBar = findViewById(R.id.gizmoHudBar)
         tvGizmoHud = findViewById(R.id.tvGizmoHud)
@@ -1065,26 +1105,8 @@ class MainActivity : AppCompatActivity() {
             popup.show()
         }
 
-        findViewById<Button>(R.id.btnExport).setOnClickListener { anchor ->
-            val popup = PopupMenu(this, anchor)
-            popup.menu.add(0, 0, 0, getString(R.string.export_glb_atlas))
-            popup.menu.add(0, 1, 1, getString(R.string.export_glb_vertex))
-            popup.menu.add(0, 2, 2, getString(R.string.export_obj))
-            popup.setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    0 -> {
-                        pendingGlbUseAtlas = true
-                        exportGlbLauncher.launch("model.glb")
-                    }
-                    1 -> {
-                        pendingGlbUseAtlas = false
-                        exportGlbLauncher.launch("model.glb")
-                    }
-                    2 -> exportObjLauncher.launch("model.obj")
-                }
-                true
-            }
-            popup.show()
+        findViewById<Button>(R.id.btnExport).setOnClickListener {
+            showExportDialog()
         }
 
         findViewById<View>(R.id.btnThemeQuick).setOnClickListener {
@@ -1095,7 +1117,19 @@ class MainActivity : AppCompatActivity() {
             showSettingsDialog()
         }
 
-        findViewById<Button>(R.id.btnTogglePanel).setOnClickListener {
+        btnToggleTools.setOnClickListener {
+            setLeftDrawerVisible(leftToolbarScroll.visibility != View.VISIBLE)
+        }
+
+        btnFocusMode.setOnClickListener {
+            setFocusMode(true)
+        }
+
+        btnExitFocus.setOnClickListener {
+            setFocusMode(false)
+        }
+
+        btnTogglePanel.setOnClickListener {
             setRightDrawerVisible(rightDrawer.visibility != View.VISIBLE)
         }
     }
@@ -2440,38 +2474,278 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setRightDrawerVisible(visible: Boolean) {
-        rightDrawer.visibility = if (visible) View.VISIBLE else View.GONE
+    private fun setLeftDrawerVisible(visible: Boolean) {
+        if (isPhone && visible) {
+            if (rightDrawer.visibility == View.VISIBLE) {
+                setRightDrawerVisible(false)
+            }
+            if (transformPanelExpanded) {
+                setTransformPanelExpanded(false)
+            }
+        }
+        leftToolbarScroll.visibility = if (visible) View.VISIBLE else View.GONE
+        btnToggleTools.isSelected = visible
+        btnToggleTools.setTypeface(null, if (visible) Typeface.BOLD else Typeface.NORMAL)
         val density = resources.displayMetrics.density
+        val startMargin = if (isPhone) {
+            if (visible) (184f * density).toInt() else (6f * density).toInt()
+        } else {
+            if (visible) (194f * density).toInt() else (8f * density).toInt()
+        }
+        (tvPerfHud.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.marginStart = startMargin
+            tvPerfHud.layoutParams = lp
+        }
+        (modalHudBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.marginStart = startMargin
+            modalHudBar.layoutParams = lp
+        }
+        (adjustLastOpPanel.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.marginStart = startMargin
+            adjustLastOpPanel.layoutParams = lp
+        }
+    }
+
+    private fun setRightDrawerVisible(visible: Boolean) {
+        if (isPhone && visible) {
+            if (leftToolbarScroll.visibility == View.VISIBLE) {
+                setLeftDrawerVisible(false)
+            }
+            if (transformPanelExpanded) {
+                setTransformPanelExpanded(false)
+            }
+        }
+        rightDrawer.visibility = if (visible) View.VISIBLE else View.GONE
+        btnTogglePanel.isSelected = visible
+        btnTogglePanel.setTypeface(null, if (visible) Typeface.BOLD else Typeface.NORMAL)
+        val density = resources.displayMetrics.density
+        val openEnd = if (isPhone) (200f * density).toInt() else (260f * density).toInt()
+        val closedBarEnd = if (isPhone) (6f * density).toInt() else (8f * density).toInt()
+        val closedPanelEnd = if (isPhone) (6f * density).toInt() else (10f * density).toInt()
         (cameraQuickBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
-            lp.marginEnd = if (visible) (260f * density).toInt() else (8f * density).toInt()
+            lp.marginEnd = if (visible) openEnd else closedBarEnd
             cameraQuickBar.layoutParams = lp
         }
         (orientationGizmo.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
-            lp.marginEnd = if (visible) (260f * density).toInt() else (8f * density).toInt()
+            lp.marginEnd = if (visible) openEnd else closedBarEnd
             orientationGizmo.layoutParams = lp
         }
         (transformFloatingPanel.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
-            lp.marginEnd = if (visible) (260f * density).toInt() else (10f * density).toInt()
+            lp.marginEnd = if (visible) openEnd else closedPanelEnd
             transformFloatingPanel.layoutParams = lp
         }
         (transformToolsFloatingBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
-            lp.marginEnd = if (visible) (260f * density).toInt() else (10f * density).toInt()
+            lp.marginEnd = if (visible) openEnd else closedPanelEnd
             transformToolsFloatingBar.layoutParams = lp
         }
     }
 
     private fun setTransformPanelExpanded(expanded: Boolean) {
+        if (isPhone && expanded) {
+            if (leftToolbarScroll.visibility == View.VISIBLE) {
+                setLeftDrawerVisible(false)
+            }
+            if (rightDrawer.visibility == View.VISIBLE) {
+                setRightDrawerVisible(false)
+            }
+        }
         transformPanelExpanded = expanded
         val drawerVisible = rightDrawer.visibility == View.VISIBLE
         val density = resources.displayMetrics.density
+        val openEnd = if (isPhone) (200f * density).toInt() else (260f * density).toInt()
+        val closedEnd = if (isPhone) (6f * density).toInt() else (10f * density).toInt()
         (transformFloatingPanel.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
-            lp.marginEnd = if (drawerVisible) (260f * density).toInt() else (10f * density).toInt()
+            lp.marginEnd = if (drawerVisible) openEnd else closedEnd
             transformFloatingPanel.layoutParams = lp
         }
         transformFloatingPanel.visibility = if (expanded) View.VISIBLE else View.GONE
         btnToggleTransform.isSelected = expanded
         btnToggleTransform.setTypeface(null, if (expanded) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    private fun setFocusMode(enabled: Boolean) {
+        if (enabled == focusModeActive) return
+        focusModeActive = enabled
+        if (enabled) {
+            savedLeftVisible = leftToolbarScroll.visibility == View.VISIBLE
+            savedRightVisible = rightDrawer.visibility == View.VISIBLE
+            savedTransformVisible = transformFloatingPanel.visibility == View.VISIBLE
+            savedCameraBarVisible = cameraQuickBar.visibility == View.VISIBLE
+            savedGizmoVisible = orientationGizmo.visibility == View.VISIBLE
+            savedTransformToolsVisible = transformToolsFloatingBar.visibility == View.VISIBLE
+            savedPerfHudVisible = tvPerfHud.visibility == View.VISIBLE
+
+            topHeaderBar.visibility = View.GONE
+            leftToolbarScroll.visibility = View.GONE
+            rightDrawer.visibility = View.GONE
+            transformFloatingPanel.visibility = View.GONE
+            cameraQuickBar.visibility = View.GONE
+            orientationGizmo.visibility = View.GONE
+            transformToolsFloatingBar.visibility = View.GONE
+            tvPerfHud.visibility = View.GONE
+            btnExitFocus.visibility = View.VISIBLE
+        } else {
+            btnExitFocus.visibility = View.GONE
+            topHeaderBar.visibility = View.VISIBLE
+            leftToolbarScroll.visibility = if (savedLeftVisible) View.VISIBLE else View.GONE
+            rightDrawer.visibility = if (savedRightVisible) View.VISIBLE else View.GONE
+            transformFloatingPanel.visibility = if (savedTransformVisible) View.VISIBLE else View.GONE
+            cameraQuickBar.visibility = if (savedCameraBarVisible) View.VISIBLE else View.GONE
+            orientationGizmo.visibility = if (savedGizmoVisible) View.VISIBLE else View.GONE
+            transformToolsFloatingBar.visibility = if (savedTransformToolsVisible) View.VISIBLE else View.GONE
+            tvPerfHud.visibility = if (savedPerfHudVisible) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun applyPhoneResponsiveLayout() {
+        val d = resources.displayMetrics.density
+        fun px(dp: Float): Int = (dp * d).toInt()
+
+        btnToggleTools.visibility = View.VISIBLE
+
+        // Compact top bar (~40dp height, ~34dp buttons, ~2dp margins, 11sp text)
+        topHeaderBar.layoutParams = topHeaderBar.layoutParams.apply { height = px(40f) }
+        topHeaderBar.setPadding(px(2f), 0, px(2f), 0)
+        fun compactTopTree(v: View) {
+            when (v) {
+                is Button -> {
+                    v.layoutParams = (v.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                        height = px(34f)
+                        marginStart = px(2f)
+                        marginEnd = px(2f)
+                    } ?: v.layoutParams
+                    v.minHeight = px(34f)
+                    v.minWidth = px(34f)
+                    v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    v.setPadding(px(6f), 0, px(6f), 0)
+                }
+                is ImageButton -> {
+                    v.layoutParams = (v.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                        width = px(34f)
+                        height = px(34f)
+                        marginStart = px(2f)
+                        marginEnd = px(2f)
+                    } ?: v.layoutParams
+                    v.setPadding(px(8f), px(8f), px(8f), px(8f))
+                }
+                is ViewGroup -> {
+                    for (i in 0 until v.childCount) compactTopTree(v.getChildAt(i))
+                }
+                else -> {
+                    val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
+                    if (lp != null && lp.width <= px(2f)) {
+                        lp.height = px(18f)
+                        lp.marginStart = px(2f)
+                        lp.marginEnd = px(2f)
+                        v.layoutParams = lp
+                    }
+                }
+            }
+        }
+        compactTopTree(topHeaderBar)
+
+        fun compactPanelButtons(v: View, btnH: Float, textSp: Float) {
+            when (v) {
+                is Button -> {
+                    v.layoutParams = (v.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                        height = px(btnH)
+                        marginStart = px(2f)
+                        marginEnd = px(2f)
+                        topMargin = minOf(topMargin, px(2f))
+                        bottomMargin = minOf(bottomMargin, px(2f))
+                    } ?: v.layoutParams
+                    v.minHeight = px(btnH)
+                    v.minWidth = px(30f)
+                    v.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
+                    v.setPadding(px(5f), 0, px(5f), 0)
+                }
+                is ViewGroup -> {
+                    for (i in 0 until v.childCount) compactPanelButtons(v.getChildAt(i), btnH, textSp)
+                }
+            }
+        }
+
+        // Compact Left Tool Drawer (180dp, starts closed)
+        (leftToolbarScroll.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.width = px(180f)
+            lp.topMargin = px(40f)
+            leftToolbarScroll.layoutParams = lp
+        }
+        (leftToolbarScroll as? ViewGroup)?.getChildAt(0)?.setPadding(px(4f), px(4f), px(4f), px(4f))
+        compactPanelButtons(leftToolbarScroll, 34f, 10.5f)
+
+        // Compact Right Inspector Drawer (196dp, starts closed)
+        (rightDrawer.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.width = px(196f)
+            lp.topMargin = px(40f)
+            rightDrawer.layoutParams = lp
+        }
+        (rightDrawer as? ViewGroup)?.getChildAt(0)?.setPadding(px(6f), px(6f), px(6f), px(6f))
+        compactPanelButtons(rightDrawer, 34f, 10.5f)
+
+        // Compact Camera Quick Bar
+        (cameraQuickBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.height = px(34f)
+            lp.topMargin = px(44f)
+            cameraQuickBar.layoutParams = lp
+        }
+        compactPanelButtons(cameraQuickBar, 30f, 10.5f)
+
+        // Compact Orientation Gizmo (below cameraQuickBar, no overlap)
+        (orientationGizmo.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.width = px(60f)
+            lp.height = px(60f)
+            lp.topMargin = px(82f)
+            orientationGizmo.layoutParams = lp
+        }
+
+        // Compact Perf HUD & Modal / Gizmo HUDs (no collision on phone)
+        (tvPerfHud.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.topMargin = px(44f)
+            tvPerfHud.layoutParams = lp
+        }
+        tvPerfHud.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        tvPerfHud.setPadding(px(6f), px(2f), px(6f), px(2f))
+
+        (gizmoHudBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.height = px(32f)
+            lp.topMargin = px(44f)
+            gizmoHudBar.layoutParams = lp
+        }
+        tvGizmoHud.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+
+        (modalHudBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.height = px(36f)
+            lp.topMargin = px(70f)
+            modalHudBar.layoutParams = lp
+        }
+
+        // Compact Adjust Last Op Panel
+        (adjustLastOpPanel.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.width = px(240f)
+            lp.bottomMargin = px(6f)
+            adjustLastOpPanel.layoutParams = lp
+        }
+
+        // Compact Floating Transform Panel & Tools Bar
+        (transformFloatingPanel.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.width = px(196f)
+            lp.topMargin = px(44f)
+            lp.bottomMargin = px(86f)
+            transformFloatingPanel.layoutParams = lp
+        }
+        (transformToolsFloatingBar.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            lp.width = px(152f)
+            lp.bottomMargin = px(6f)
+            transformToolsFloatingBar.layoutParams = lp
+        }
+        transformToolsFloatingBar.setPadding(px(4f), px(4f), px(4f), px(4f))
+        compactPanelButtons(transformToolsFloatingBar, 32f, 10.5f)
+
+        // Start with all drawers closed on phone for unobstructed 3D viewport
+        setLeftDrawerVisible(false)
+        setRightDrawerVisible(false)
+        setTransformPanelExpanded(false)
     }
 
     private fun setupTransformPanel() {
@@ -2604,6 +2878,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun rebuildOutliner(objects: JSONArray) {
         outlinerContainer.removeAllViews()
+        val exportList = mutableListOf<ExportSceneObject>()
         val density = resources.displayMetrics.density
         val rowHeight = (42f * density).toInt()
         val btnSize = (40f * density).toInt()
@@ -2621,6 +2896,7 @@ class MainActivity : AppCompatActivity() {
             val name = obj.optString("name", "Obje $id")
             val visible = obj.optBoolean("visible", true)
             val selected = obj.optBoolean("active", id == activeObjectId)
+            exportList.add(ExportSceneObject(id, name, visible, selected))
             val mirrorX = obj.optBoolean("mirrorX", false)
             val smooth = obj.optBoolean("smooth", obj.optBoolean("smoothShading", false))
             val autoSmoothAngle = obj.optDouble("autoSmoothAngle", 35.0).toFloat().coerceIn(0f, 180f)
@@ -2748,6 +3024,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(menuBtn)
             outlinerContainer.addView(row)
         }
+        cachedSceneObjects = exportList
     }
 
     private fun showRenameDialog(objectId: Int, currentName: String) {
@@ -2776,11 +3053,345 @@ class MainActivity : AppCompatActivity() {
         StudioTheme.styleAlertDialog(dlg, tokens, density)
     }
 
+    private fun showExportDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (18f * density).toInt()
+        val tokens = currentThemeTokens
+        val objects = cachedSceneObjects
+        val accentTint = ColorStateList.valueOf(tokens.accent)
+        val thumbTint = StudioTheme.createSwitchThumbTint(tokens)
+        val trackTint = StudioTheme.createSwitchTrackTint(tokens)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (10f * density).toInt(), pad, (6f * density).toInt())
+        }
+
+        fun makeSectionLabel(textRes: Int): TextView = TextView(this).apply {
+            text = getString(textRes)
+            setTextColor(tokens.accentText)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (4f * density).toInt()
+            }
+        }
+
+        fun makeDivider(): View = View(this).apply {
+            setBackgroundColor(tokens.border)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (1f * density).toInt().coerceAtLeast(1)
+            ).apply {
+                topMargin = (10f * density).toInt()
+                bottomMargin = (10f * density).toInt()
+            }
+        }
+
+        // 1. Format section
+        root.addView(makeSectionLabel(R.string.export_section_format))
+        val formatGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+        }
+        val formatLabels = listOf(
+            R.string.export_glb_atlas,
+            R.string.export_glb_vertex,
+            R.string.export_obj
+        )
+        val formatRadios = formatLabels.mapIndexed { idx, resId ->
+            RadioButton(this).apply {
+                id = View.generateViewId()
+                text = getString(resId)
+                setTextColor(tokens.text)
+                textSize = 13.5f
+                minHeight = (42f * density).toInt()
+                buttonTintList = accentTint
+                isChecked = (idx == lastExportFormat)
+                formatGroup.addView(this)
+            }
+        }
+        root.addView(formatGroup)
+        root.addView(makeDivider())
+
+        // 2. Objects (Include) section
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (6f * density).toInt()
+            }
+        }
+        val objectsLabel = makeSectionLabel(R.string.export_section_include).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tvCount = TextView(this).apply {
+            setTextColor(tokens.textMuted)
+            textSize = 12.5f
+        }
+        headerRow.addView(objectsLabel)
+        headerRow.addView(tvCount)
+        root.addView(headerRow)
+
+        val scopeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (8f * density).toInt()
+            }
+        }
+
+        val btnScopeActive: AppCompatButton
+        val btnScopeVisible: AppCompatButton
+        val btnScopeAll: AppCompatButton
+
+        fun makeScopeButton(labelRes: Int, marginEndDp: Int): AppCompatButton {
+            return AppCompatButton(this).apply {
+                text = getString(labelRes)
+                isAllCaps = false
+                textSize = 13f
+                minHeight = (40f * density).toInt()
+                minimumHeight = (40f * density).toInt()
+                minWidth = 0
+                minimumWidth = 0
+                setPadding((8f * density).toInt(), 0, (8f * density).toInt(), 0)
+                background = StudioTheme.createGhostButtonDrawable(tokens, density)
+                setTextColor(StudioTheme.createButtonTextColors(tokens))
+                StudioTheme.attachPressScale(this)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    (40f * density).toInt(),
+                    1f
+                ).apply {
+                    marginEnd = (marginEndDp * density).toInt()
+                }
+            }
+        }
+
+        btnScopeActive = makeScopeButton(R.string.export_scope_active, 6)
+        btnScopeVisible = makeScopeButton(R.string.export_scope_visible, 6)
+        btnScopeAll = makeScopeButton(R.string.export_scope_all, 0)
+        scopeRow.addView(btnScopeActive)
+        scopeRow.addView(btnScopeVisible)
+        scopeRow.addView(btnScopeAll)
+        root.addView(scopeRow)
+
+        val checkedIds = linkedSetOf<Int>()
+        when {
+            objects.size <= 1 -> objects.forEach { checkedIds.add(it.id) }
+            lastExportScope == 0 -> {
+                val activeObj = objects.firstOrNull { it.active } ?: objects.firstOrNull()
+                if (activeObj != null) checkedIds.add(activeObj.id)
+            }
+            lastExportScope == 2 -> objects.forEach { checkedIds.add(it.id) }
+            else -> {
+                val visibleObjs = objects.filter { it.visible }
+                if (visibleObjs.isNotEmpty()) {
+                    visibleObjs.forEach { checkedIds.add(it.id) }
+                } else {
+                    objects.firstOrNull { it.active }?.let { checkedIds.add(it.id) }
+                }
+            }
+        }
+
+        val checkRows = mutableListOf<Pair<ExportSceneObject, CheckBox>>()
+        var dlgRef: AlertDialog? = null
+        var suppressCheck = false
+        var currentScope = lastExportScope
+
+        fun syncScopeUI() {
+            val activeId = objects.firstOrNull { it.active }?.id
+            val isOnlyActive = activeId != null && checkedIds.size == 1 && checkedIds.contains(activeId)
+            val visibleSet = objects.filter { it.visible }.map { it.id }.toSet()
+            val isVisiblePreset = visibleSet.isNotEmpty() && checkedIds == visibleSet
+            val allSet = objects.map { it.id }.toSet()
+            val isAllPreset = allSet.isNotEmpty() && checkedIds == allSet
+
+            btnScopeActive.isSelected = isOnlyActive && !isAllPreset
+            btnScopeVisible.isSelected = isVisiblePreset && !isOnlyActive
+            btnScopeAll.isSelected = isAllPreset
+
+            currentScope = when {
+                isAllPreset && objects.size > 1 -> 2
+                isOnlyActive -> 0
+                isVisiblePreset -> 1
+                else -> 3
+            }
+
+            tvCount.text = getString(R.string.export_objects_count, checkedIds.size, objects.size)
+            dlgRef?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = checkedIds.isNotEmpty()
+        }
+
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((8f * density).toInt(), (4f * density).toInt(), (8f * density).toInt(), (4f * density).toInt())
+        }
+
+        val activeBadge = getString(R.string.export_badge_active)
+        val hiddenBadge = getString(R.string.export_badge_hidden)
+
+        for (obj in objects) {
+            val badges = mutableListOf<String>()
+            if (obj.active) badges.add(activeBadge)
+            if (!obj.visible) badges.add(hiddenBadge)
+            val displayLabel = if (badges.isNotEmpty()) {
+                "${obj.name} (${badges.joinToString(", ")})"
+            } else {
+                obj.name
+            }
+
+            val cb = CheckBox(this).apply {
+                text = displayLabel
+                setTextColor(if (obj.visible) tokens.text else tokens.textMuted)
+                textSize = 13.5f
+                minHeight = (44f * density).toInt()
+                buttonTintList = accentTint
+                isChecked = checkedIds.contains(obj.id)
+                setOnCheckedChangeListener { _, isChecked ->
+                    if (suppressCheck) return@setOnCheckedChangeListener
+                    if (isChecked) checkedIds.add(obj.id) else checkedIds.remove(obj.id)
+                    syncScopeUI()
+                }
+            }
+            checkRows.add(obj to cb)
+            listContainer.addView(cb)
+        }
+
+        fun applyCheckSet(targetIds: Set<Int>) {
+            suppressCheck = true
+            checkedIds.clear()
+            checkedIds.addAll(targetIds)
+            for ((obj, cb) in checkRows) {
+                cb.isChecked = checkedIds.contains(obj.id)
+            }
+            suppressCheck = false
+            syncScopeUI()
+        }
+
+        btnScopeActive.setOnClickListener {
+            val activeObj = objects.firstOrNull { it.active } ?: objects.firstOrNull()
+            applyCheckSet(if (activeObj != null) setOf(activeObj.id) else emptySet())
+        }
+        btnScopeVisible.setOnClickListener {
+            applyCheckSet(objects.filter { it.visible }.map { it.id }.toSet())
+        }
+        btnScopeAll.setOnClickListener {
+            applyCheckSet(objects.map { it.id }.toSet())
+        }
+
+        val listBoxBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 6f * density
+            setColor(tokens.surface)
+            setStroke((1f * density).toInt().coerceAtLeast(1), tokens.border)
+        }
+        val listHeight = if (objects.size > 4) (200f * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+        val listScroll = ScrollView(this).apply {
+            background = listBoxBg
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                listHeight
+            )
+            addView(listContainer)
+        }
+        root.addView(listScroll)
+        root.addView(makeDivider())
+
+        // 3. Options section
+        root.addView(makeSectionLabel(R.string.export_section_options))
+        val scrubScale = ScrubNumberView(this).apply {
+            configure(
+                label = getString(R.string.export_scale),
+                min = 0.01f,
+                max = 100.0f,
+                step = 0.1f,
+                current = pendingExportScale,
+                isInteger = false,
+                format = "%.2f",
+                default = 1.0f
+            )
+            applyTheme(tokens)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4f * density).toInt()
+                bottomMargin = (6f * density).toInt()
+            }
+        }
+        root.addView(scrubScale)
+
+        val switchMirror = SwitchMaterial(this).apply {
+            text = getString(R.string.export_apply_mirror)
+            setTextColor(tokens.text)
+            textSize = 13.5f
+            minHeight = (44f * density).toInt()
+            isChecked = pendingExportApplyMirror
+            thumbTintList = thumbTint
+            trackTintList = trackTint
+        }
+        root.addView(switchMirror)
+
+        val dialogScroll = ScrollView(this).apply {
+            addView(root)
+        }
+
+        val dlg = AlertDialog.Builder(this, R.style.KorbeloDialogTheme)
+            .setTitle(R.string.export_dialog_title)
+            .setView(dialogScroll)
+            .setPositiveButton(R.string.action_export) { _, _ ->
+                if (checkedIds.isEmpty()) {
+                    Toast.makeText(this, R.string.msg_export_no_objects, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val selectedFormat = formatRadios.indexOfFirst { it.isChecked }.coerceAtLeast(0)
+                lastExportFormat = selectedFormat
+                lastExportScope = currentScope
+                pendingExportObjectIds = checkedIds.toIntArray()
+                pendingExportScale = scrubScale.getValue()
+                pendingExportApplyMirror = switchMirror.isChecked
+                pendingGlbUseAtlas = (selectedFormat == 0)
+
+                val ext = if (selectedFormat == 2) "obj" else "glb"
+                val baseName = if (checkedIds.size == 1) {
+                    val onlyId = checkedIds.first()
+                    val rawName = objects.firstOrNull { it.id == onlyId }?.name.orEmpty()
+                    val safe = rawName.replace(Regex("[^A-Za-z0-9_\\-]"), "_").trim('_')
+                    if (safe.isNotEmpty()) safe else "model"
+                } else {
+                    "model"
+                }
+                val fileName = "$baseName.$ext"
+                if (selectedFormat == 2) {
+                    exportObjLauncher.launch(fileName)
+                } else {
+                    exportGlbLauncher.launch(fileName)
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .create()
+
+        dlgRef = dlg
+        dlg.show()
+        StudioTheme.styleAlertDialog(dlg, tokens, density)
+        syncScopeUI()
+    }
+
     private fun exportGlbToUri(uri: Uri) {
         val useAtlas = pendingGlbUseAtlas
+        val objectIds = pendingExportObjectIds
+        val scale = pendingExportScale
+        val applyMirror = pendingExportApplyMirror
         viewport.queueEvent {
             val bytes = try {
-                EngineBridge.nativeExportGLB(useAtlas)
+                EngineBridge.nativeExportGLBFiltered(useAtlas, objectIds, scale, applyMirror)
             } catch (_: Throwable) {
                 ByteArray(0)
             }
@@ -2796,9 +3407,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exportObjToUri(uri: Uri) {
+        val objectIds = pendingExportObjectIds
+        val scale = pendingExportScale
+        val applyMirror = pendingExportApplyMirror
         viewport.queueEvent {
             val text = try {
-                EngineBridge.nativeExportOBJ()
+                EngineBridge.nativeExportOBJFiltered(objectIds, scale, applyMirror)
             } catch (_: Throwable) {
                 ""
             }
@@ -3935,6 +4549,7 @@ class MainActivity : AppCompatActivity() {
         pieMenu.applyTheme(tokens)
         selectionBoxOverlay.applyTheme(tokens)
         orientationGizmo.applyTheme(tokens)
+        btnExitFocus.background = StudioTheme.createFloatingPanelDrawable(tokens, density)
 
         // Sync OpenGL ES 3.0 viewport canvas & grid luminance
         val r = android.graphics.Color.red(tokens.bg) / 255f
